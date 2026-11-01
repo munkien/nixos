@@ -134,6 +134,25 @@
       '')
   ];
 
+  # `my.role` and `my.desktop.enable` are two descriptions of the same machine,
+  # so they can drift. A host declaring role "desktop" while not being a desktop
+  # gets desktop invariants applied to a machine that is not one; the reverse
+  # (a "server" that is a desktop) silently drops the desktop invariants. One
+  # direction is a real error and is asserted here.
+  #
+  # The converse is deliberately NOT asserted: a kiosk is expected to differ.
+  # It may run a graphical session without being a desktop, which is precisely
+  # why role is declared rather than inferred from `my.desktop.enable`.
+  roleInvariants = hostName: cfg: [
+    (assertTrue "desktop-role-implies-desktop-enable-${hostName}" (
+        cfg.my.role != "desktop" || cfg.my.desktop.enable
+      ) ''
+        my.role = "desktop" but my.desktop.enable = false. The desktop invariant
+        group would be applied to a host that is not a desktop. Either set
+        `my.desktop.enable = true` or change `my.role`.
+      '')
+  ];
+
   # ---------------------------------------------------------------------------
   # Rollback safety: Automatic Boot Assessment + the health gate.
   #
@@ -307,6 +326,7 @@
     ++ removedOptionsInvariants hostName cfg
     ++ serverInvariants hostName cfg
     ++ graphicalExclusionInvariants hostName cfg
+    ++ roleInvariants hostName cfg
     ++ lib.optionals (cfg.my.role == "desktop") (desktopInvariants hostName cfg);
 
   perHostChecks = pkgs:
@@ -355,6 +375,7 @@
         removedOptions = removedOptionsInvariants;
         server = serverInvariants;
         graphicalExclusion = graphicalExclusionInvariants;
+        role = roleInvariants;
         desktop = desktopInvariants;
       };
 

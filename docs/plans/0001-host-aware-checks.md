@@ -40,10 +40,19 @@ special-casing.
 
 ## Design
 
+> **Amended during implementation.** The classification below was written before
+> the code existed and two rows of it were wrong. `serverInvariants` turned out
+> to be fleet-wide, and one assertion inside `desktopInvariants`
+> (`headless-has-no-display-manager`) had to move out to a fleet-wide group. The
+> table records what was *built*, not what was first planned; the reasoning for
+> each correction is in the "Corrections" subsection.
+
 ### 1. Classify every invariant
 
 Each group is assigned a scope. The rule: an invariant belongs to the narrowest
-scope that is still true of every host in it.
+scope that is still true of every host in it — but **only for assertions that
+are meaningless off-scope**. An assertion that is already conditional internally
+belongs to every host, because scoping it away removes a guard.
 
 | Group | Scope | Why |
 |---|---|---|
@@ -51,8 +60,28 @@ scope that is still true of every host in it.
 | `portabilityInvariants` | **all hosts** | They assert the *baseline* works without a user; a kiosk is the proof case |
 | `removedOptionsInvariants` | **all hosts** | Guards against dead config returning; cheap and universal |
 | `rollbackInvariants` | **all hosts** | Boot counting + health gate are fleet-wide by design |
-| `desktopInvariants` | **graphical only** | `my.desktop.enable -> sddm`, display-manager relationships |
-| `serverInvariants` | **server only** | Already keyed on `my.desktop.enable`, but semantically "this is the server" |
+| `serverInvariants` | **all hosts** | Both assertions are already conditional inside (`my.desktop.enable ->`, `zigbee2mqtt.enable ->`). Scoping to "server" would stop `no-home-infra-on-desktop` guarding desktops — the one thing it exists for |
+| `graphicalExclusionInvariants` | **all hosts** | New group. `headless-has-no-display-manager` asserts the *absence* of a display stack on non-desktop hosts, so it must run on servers and kiosks, not only desktops |
+| `desktopInvariants` | **desktop only** | `graphical-implies-sddm`, `graphical-implies-plasma`, `gaming-implies-desktop` — all assert the *presence* of desktop-only things |
+
+### 1a. Corrections made during implementation
+
+**`serverInvariants` is fleet-wide, not server-scoped.** The plan scoped it to
+`"server"` on the reading that its name meant "assertions about servers". The
+first behaviour-neutral comparison showed that silently dropped
+`no-home-infra-on-desktop-*` from `pc-anders` — an assertion whose entire
+purpose is to fire *on a desktop*. Both of its assertions were already guarded
+by `->`; the group needed no scoping at all.
+
+**`headless-has-no-display-manager` had to leave `desktopInvariants`.** It
+asserts `my.desktop.enable || !sddm.enable`. Scoping it to role `desktop` would
+disable it on precisely the hosts it protects. It moved to its own fleet-wide
+group rather than staying in a desktop-only one.
+
+Both were caught by the same instrument: comparing the full sorted list of
+assertion *names* per host before and after the change. A "checks still pass"
+signal would have missed both, because the suite would simply have been checking
+less.
 
 A handful of assertions inside `fleetInvariants` are conditional already
 (`graphical-implies-sddm` style) — those stay where they are and rely on `->`,
@@ -90,21 +119,24 @@ assert the *presence* of things.
 
 ### 3. Select groups by role
 
+As built:
+
 ```nix
-invariantsFor = hostName: cfg: let
-  role = cfg.my.role;
-in
+invariantsFor = hostName: cfg:
   fleetInvariants hostName cfg
   ++ portabilityInvariants hostName cfg
   ++ rollbackInvariants hostName cfg
   ++ removedOptionsInvariants hostName cfg
-  ++ lib.optionals (role == "desktop") (desktopInvariants hostName cfg)
-  ++ lib.optionals (role == "server") (serverInvariants hostName cfg);
+  ++ serverInvariants hostName cfg
+  ++ graphicalExclusionInvariants hostName cfg
+  ++ lib.optionals (cfg.my.role == "desktop") (desktopInvariants hostName cfg);
 ```
 
+Only `desktopInvariants` is role-scoped. The plan's version also scoped
+`serverInvariants` to `"server"`; see §1a for why that was wrong.
+
 `allAssertions` is replaced by `invariantsFor`. `perHostChecks` keeps its shape,
-so check names (`fleet-assertions-<host>`) are unchanged and the CI matrix keeps
-working.
+so per-host check names (`fleet-assertions-<host>`) are unchanged.
 
 ### 4. De-hardcode `hmUser`
 
@@ -126,6 +158,11 @@ hmUser =
 Nullability: `user-options` checks are wrapped in `lib.optionals (hmUser != null)`.
 Asserting on `null` attributes would defeat the purpose of the fix.
 
+As built, the derivation also has to pick the *user* within the host rather than
+assuming the key is `munkien`, so it filters to users that have a `my.user`
+attribute. Without that, the derived lookup reintroduces a username assumption
+in a different form.
+
 ### 5. Guard the classification itself
 
 The failure mode this can introduce: an invariant silently orphaned — defined
@@ -135,23 +172,49 @@ but never selected, so it never runs. Add a repo-level check:
 "fleet-assertions-invariant-coverage" = ...
 ```
 
-It evaluates each group against `pc-anders` (a desktop host) and asserts every
-group contributed at least one assertion across the fleet. This is the negative
-test PRINCIPLES §7 asks for: a group that is wired to nothing fails here rather
-than passing silently.
+**The first implementation of this check was circular and passed while the bug
+was present.** It summed the assertions each group function returns and asserted
+the total was non-zero — but a group wired into nothing still returns its
+assertions if you call it directly, so `desktopInvariants` looked healthy even
+with its selection line deleted. The working version instead computes the set of
+assertion *names actually selected* by `invariantsFor`, and checks that each
+group contributes at least one name to it.
+
+It was negative-tested by deleting the desktop selection: the check must fail
+with `Invariant group(s) produce assertions that invariantsFor never selects for
+any host: desktop`. A coverage check that has never been seen to fail is not
+evidence of anything.
+
+This is the negative test PRINCIPLES §7 asks for: a group that is wired to
+nothing fails here rather than passing silently.
 
 ## Steps
 
+As executed:
+
 1. Add `my.role` to `modules/nixos/profile.nix`; set it in both host files.
-2. Add `invariantsFor`, replacing `allAssertions`. No behaviour change: with
-   `pc-anders` as `desktop` and `server-home-1` as `server`, the selected set is
-   identical to today's concatenation.
-3. **Verify step 2 is behaviour-neutral** — see below — before touching `hmUser`.
+2. Capture the baseline: every assertion name per host, via a temporary
+   `flake.assertionsQa` output (removed before commit).
+3. Add `invariantsFor`, replacing `allAssertions`. **This is where two
+   classifications turned out wrong** — see §1a. The name comparison caught
+   both.
 4. Derive `hmUser`; guard the `user-options` checks on non-null.
-5. Add the invariant-coverage check.
-6. Update `README.md` (feature table) and `ROADMAP.md`.
-7. Simulate a kiosk host locally, confirm it evaluates and that its check set
-   excludes desktop invariants *and* includes fleet ones. Do not commit it.
+5. Add the invariant-coverage check, negative-test it, and fix its first
+   circular version.
+6. Simulate a kiosk host locally; confirm it evaluates, that its assertion names
+   exclude the three desktop-only assertions and include the fleet-wide ones,
+   and that the check passes. Remove it.
+7. Derive CI's `fleet-assertions` matrix — a step the plan did not originally
+   contain. The matrix was a hand-written list of four names, the same
+   host-blind pattern already fixed for `build-hosts` in `8de5142`. Without
+   this, a new host's check would run under `nix flake check` but not in the
+   `fleet-assertions` job.
+8. Update `README.md` and `ROADMAP.md`.
+
+The plan's original step 6 (docs) was moved last, and its original claim that
+step 2 was "no behaviour change" was only true of `pc-anders`. `server-home-1`
+loses three desktop-only assertions by design, so "identical" was the wrong
+standard; "identical except the intentionally rescoped ones" is correct.
 
 ## Verification
 
