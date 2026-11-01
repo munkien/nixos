@@ -105,6 +105,11 @@ below serves those two, plus the gates that make the change safe.
   mistake. Currently documented and harmless (`TODO.md`).
 - **Matter commissioning reachability** — needs a decision about the home
   network, not code. Signal: Matter commissioning is attempted and fails.
+- **Raspberry Pi host (`aarch64-linux`)** — the maintainer expects to want one
+  eventually. The platform is viable: `aarch64-linux` is one of the three kept
+  in `systems` and `check-flake-file` builds there. What is missing is that
+  **nothing in CI builds it** and no such host exists. Signal: hardware
+  acquired. See the dependency map for the `armv7l` limit.
 
 ## Dependency map
 
@@ -121,22 +126,29 @@ below serves those two, plus the gates that make the change safe.
 - **Kiosk design decision → Kiosk build.** Build before deciding what the kiosk
   *is* and the work gets redone.
 
-## Decisions and tradeoffs
+## Platform constraints
 
-- **Decision:** Gates before refactor, refactor before kiosk, kiosk before
-  polish.
-  - **Why:** `comin` deploys `main` automatically with no staging gate, so CI is
-    the only protection. A refactor touching both hosts while the gate is
-    host-blind is the worst possible ordering.
-  - **Tradeoff:** delays the visible payoff (a third host) by two items.
+Recorded so they are not re-derived, and so a future host does not discover them
+the hard way. See PRINCIPLES §14.
 
-- **Decision:** The kiosk is a *milestone*, not a phase.
-  - **Why:** it is a verifiable outcome that proves the architecture, and it
-    gates VM tests. Treating it as a phase would hide that it is the test.
-  - **Tradeoff:** none material.
+- **`aarch64-linux` is viable but unexercised.** It is one of the three systems
+  kept in `systems`, and `check-flake-file` builds there. But no CI job builds
+  it: the `flake-check` job runs bare `nix flake check`, which covers only the
+  runner's own `x86_64-linux`. A Raspberry Pi host (Pi 4/5, 64-bit) would land
+  on this platform, so the gap matters before hardware arrives, not after.
+- **`aarch64-darwin` is in the same state** — declared, never built.
+- **`armv7l` is not available, and cannot be restored by editing a list.** A
+  32-bit Pi (Pi 2, Pi Zero, Pi 3 in 32-bit mode) is `armv7l-linux`. It was pruned
+  because `nix-auto-follow` publishes no package for it, so flake-file's
+  prune-lock module cannot evaluate. Supporting 32-bit ARM means changing the
+  flake-file setup, not the `systems` list.
+- **`riscv64-linux` and `i686-linux` have GHC but no `nix-auto-follow`**, and are
+  pruned for the same reason. `powerpc64le-linux`, `armv6l-linux` and
+  `x86_64-freebsd` fail on GHC as well.
+- **`systems` does not decide a host's platform.** That comes from the
+  `platforms` table in `flake-parts/hosts.nix`.
 
-- **Decision:** `Now` contains no secrets work despite it being in `TODO.md`.
-  - **Why:** it is explicitly "not urgent — the current setup works", and it
+ works", and it
     would trade a working system's risk profile for tidiness mid-refactor.
   - **Tradeoff:** `just deploy`'s full rekey stays rough.
 
@@ -186,7 +198,10 @@ also when VM tests become worth starting.
 
 ## Immediate next actions
 
-- [ ] Fix the README "Adding a host" checklist and topology block (small, direct).
+- [x] Fix the README "Adding a host" checklist and topology block (`81b9ee3`).
+- [x] Gate hygiene: passable `--all-systems`, host-aware CI matrix (`8de5142`).
+- [ ] Add a CI job that builds `checks.aarch64-linux` (PRINCIPLES §14) — the Pi
+      path depends on it, and it is small.
 - [ ] Write the host-aware-checks plan (`writing-plans`) — this unblocks the kiosk.
 - [ ] Decide the `my.desktop.enable` question (`design-discussion`) before the
       module split, not during it.

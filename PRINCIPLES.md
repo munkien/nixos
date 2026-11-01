@@ -221,6 +221,29 @@ would commit duplicate skills" — they were symlinks).
 
 ---
 
+## 14. Platform support is either exercised or absent
+
+A system listed in `systems` is a promise. Either prove it, or remove it and
+record why.
+
+- **A platform the flake cannot evaluate does not belong in `systems`.** In this
+  repo that is any system where nixpkgs cannot bootstrap GHC (`check-flake-file`
+  shells out to a Haskell tool) *or* where `nix-auto-follow` is unpublished
+  (flake-file's prune-lock module needs it). The current exclusion list and both
+  reasons live in `flake-parts/default.nix`; that comment is the only record.
+- **A platform that is kept but has no host must still be built in CI.**
+  `nix flake check` with no arguments only covers the runner's own system, so a
+  declared platform with no job building it is dead weight that rots silently.
+  `aarch64-linux` is in exactly this state today.
+- **`systems` is not where a host's platform is decided.** Host platform comes
+  from the `platforms` table in `flake-parts/hosts.nix`. `systems` governs
+  flake-level per-system outputs.
+- **Never prune a platform to make a gate green.** Prune it because the flake
+  genuinely cannot support it, and say which dependency is missing. A silent
+  prune is how support is lost without anyone deciding to drop it.
+
+---
+
 ## When two principles collide
 
 1. **Irreversibility wins.** Prefer the option you can undo.
