@@ -61,3 +61,10 @@ result
 # NixOS configuration.
 .agents/
 skills-lock.json
+
+# Per-tool skill roots created by `npx skills update`. These are symlink farms
+# pointing back into .agents/skills/, so committing them would just add
+# machine-local dangling links. Note .continue/rules/ is deliberately NOT
+# ignored: it holds authored project policy, not tool plumbing.
+.claude/skills/
+.continue/skills/
