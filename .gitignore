@@ -68,3 +68,8 @@ skills-lock.json
 # ignored: it holds authored project policy, not tool plumbing.
 .claude/skills/
 .continue/skills/
+
+# `npx skills add` can drop a literal `agent/skills/` tree at the repo root
+# when it does not recognise the agent name. It is a duplicate of
+# .agents/skills/ and must never be committed.
+/agent/
