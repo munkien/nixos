@@ -35,12 +35,38 @@ jobs:
 
   # Every host configuration must still evaluate and build. This catches a
   # broken module before a host with comin pulls it from main.
+  #
+  # The host list is NOT written here. It is derived from the flake itself, so
+  # adding a host cannot silently skip this gate — which is exactly what a
+  # hand-maintained list here would do. `nixosConfigurations` is produced by
+  # flake-parts/hosts.nix from the directories under hosts/.
   hosts-build:
+    runs-on: ubuntu-latest
+    outputs:
+      hosts: ${{ steps.discover.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - name: Discover hosts from the flake
+        id: discover
+        run: |
+          set -euo pipefail
+          hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames)
+          if [ "$hosts" = "[]" ]; then
+            echo "::error::No hosts discovered; the flake defines no nixosConfigurations."
+            exit 1
+          fi
+          echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
+          echo "Discovered hosts: $hosts"
+
+  build-hosts:
+    needs: hosts-build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        host: [pc-anders, server-home-1]
+        host: ${{ fromJSON(needs.hosts-build.outputs.hosts) }}
     steps:
       - uses: actions/checkout@v6
       - uses: DeterminateSystems/determinate-nix-action@main

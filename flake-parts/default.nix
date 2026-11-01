@@ -1,4 +1,30 @@
-{inputs, ...}: {
+{inputs, ...}: let
+  # `flakeExposed` includes platforms that cannot evaluate this flake's checks
+  # at all, for two independent reasons:
+  #
+  #   1. `check-flake-file` shells out to flake-file (Haskell), so nixpkgs must
+  #      be able to bootstrap GHC there.
+  #   2. `flake-file`'s prune-lock module depends on `nix-auto-follow`, which is
+  #      only published for x86_64-linux, aarch64-linux and aarch64-darwin.
+  #
+  # Either one makes `nix flake check --all-systems` fail — a red gate for a
+  # reason nobody can act on, which stops it being a gate. Pruning `systems`
+  # removes those checks rather than leaving them permanently red.
+  #
+  # Verified: x86_64-linux, aarch64-linux and aarch64-darwin build
+  # `check-flake-file`; i686-linux has GHC but no `nix-auto-follow`
+  # (`attribute 'i686-linux' missing` at prune-lock/nix-auto-follow.nix:13), and
+  # riscv64-linux is the same. Re-check when nixpkgs or nix-auto-follow gain
+  # platforms — this list is the only record of why each is absent.
+  unsupportedChecks = [
+    "armv6l-linux"
+    "armv7l-linux"
+    "i686-linux"
+    "powerpc64le-linux"
+    "riscv64-linux"
+    "x86_64-freebsd"
+  ];
+in {
   # 1. Explicitly define all inputs
   flake-file.inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -22,7 +48,9 @@
     comin.url = "github:nlewo/comin";
   };
 
-  systems = inputs.nixpkgs.lib.systems.flakeExposed;
+  # Strip only the platforms that cannot run the flake-file check; the rest keep
+  # their full check suite.
+  systems = builtins.filter (s: !(builtins.elem s unsupportedChecks)) inputs.nixpkgs.lib.systems.flakeExposed;
 
   imports = [
     inputs.flake-file.flakeModules.default
