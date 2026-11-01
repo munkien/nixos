@@ -12,7 +12,7 @@ This repository houses the strictly declarative, multi-architecture configuratio
 ├── outputs.nix            # Flake entrypoint -> flake-parts/
 ├── flake-parts/           # Flake schema: inputs, hosts, devShell & lint hooks
 │   ├── default.nix        #   explicit input declarations + module imports
-│   ├── hosts.nix          #   nixosConfigurations + host registry (system/tags)
+│   ├── hosts.nix          #   nixosConfigurations, discovered from hosts/ + platforms table
 │   └── shell.nix          #   devShell and pre-commit lint checks
 ├── modules/               # Reusable modules, auto-imported via import-tree
 │   ├── nixos/             #   system-level: boot, disko, tailscale, desktop, gaming, ...
@@ -36,8 +36,9 @@ This repository houses the strictly declarative, multi-architecture configuratio
 Adding a machine is meant to be cheap. A new host needs:
 
 1. **`hosts/<name>/default.nix`** — imports `./filesystem.nix`, sets
-   `system.stateVersion`, `networking.hostName`, and `age.rekey.hostPubkey`
-   (reading `./hostPubkey.pub`).
+   `system.stateVersion` and `age.rekey.hostPubkey` (reading
+   `./hostPubkey.pub`). Do **not** set `networking.hostName`; that is derived
+   from the directory name by `flake-parts/hosts.nix`.
 2. **`hosts/<name>/hostPubkey.pub`** — required, read unconditionally at
    evaluation time. Get it with `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub`.
 3. **`hosts/<name>/filesystem.nix`** — the disk layout. There is no shared
@@ -45,7 +46,11 @@ Adding a machine is meant to be cheap. A new host needs:
    the layouts hardcode real UUIDs.
 4. **`hosts/<name>/facter.json`** — `hardware.facter.reportPath` expects it.
 5. **`hosts/<name>/secrets/`** — destination for rekeyed secrets (create empty).
-6. **A registry entry** in `flake-parts/hosts.nix` (`system`, `tags`).
+6. **A platform entry** in `flake-parts/hosts.nix`'s `platforms` table. This is
+   the one fact a host must state twice, because nixpkgs needs a platform before
+   the host's configuration can be evaluated. An assertion fails when `hosts/`
+   and `platforms` disagree, so a missing entry is an evaluation error rather
+   than a silently absent host.
 
 Then `agenix rekey` and commit. Rekeying only touches the new host's
 `secrets/` directory; existing hosts are unaffected, so adding a machine does
@@ -59,6 +64,8 @@ Everything else is opt-in per host:
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
 | Boot-health gate | `my.healthCheck.enable` |
 | Container access for a user | `my.containers.user = "<name>"` |
+| Developer tooling (user-scoped) | `my.user.developer.enable` |
+| Graphical autostart (user-scoped) | `my.user.autostart = [ ... ]` |
 | `nh` wrapper with a local checkout | `my.flakeDir = "/path/to/checkout"` |
 | The `munkien` user + Home Manager | importing `users/munkien` |
 
@@ -86,7 +93,7 @@ graph TD
         NixosModules[modules/nixos] --> BaseSystem[Base System: boot/ssh/nix/locale]
         NixosModules --> Graphical[desktop.nix]
         NixosModules --> Gaming[gaming.nix]
-        NixosModules --> Services[common/services]
+        Services[common/services] -.->|imported by name, not fleet-wide| NixosModules
     end
 
     subgraph User Configuration
