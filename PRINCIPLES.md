@@ -231,10 +231,17 @@ record why.
   shells out to a Haskell tool) *or* where `nix-auto-follow` is unpublished
   (flake-file's prune-lock module needs it). The current exclusion list and both
   reasons live in `flake-parts/default.nix`; that comment is the only record.
-- **A platform that is kept but has no host must still be built in CI.**
-  `nix flake check` with no arguments only covers the runner's own system, so a
-  declared platform with no job building it is dead weight that rots silently.
-  `aarch64-linux` is in exactly this state today.
+- **A kept platform with no host should be exercised in CI.** `nix flake check`
+  with no arguments only covers the runner's own system, so a declared platform
+  with no job building it is dead weight that rots silently.
+  **Known, accepted gap:** `aarch64-linux` and `aarch64-darwin` are in exactly
+  this state by decision (2026-11-01). Exercising them honestly needs
+  emulation or a native runner, because `nix flake check` *builds and runs*
+  checks — it does not merely evaluate them. CI stays fast and unflaky until a
+  host actually exists on the platform, at which point a native builder is
+  justified by a real target rather than a hypothetical one. This is a
+  deliberate exception, not an oversight; do not cite §14 as satisfied for
+  these two platforms.
 - **`systems` is not where a host's platform is decided.** Host platform comes
   from the `platforms` table in `flake-parts/hosts.nix`. `systems` governs
   flake-level per-system outputs.

@@ -131,12 +131,24 @@ below serves those two, plus the gates that make the change safe.
 Recorded so they are not re-derived, and so a future host does not discover them
 the hard way. See PRINCIPLES §14.
 
-- **`aarch64-linux` is viable but unexercised.** It is one of the three systems
-  kept in `systems`, and `check-flake-file` builds there. But no CI job builds
-  it: the `flake-check` job runs bare `nix flake check`, which covers only the
-  runner's own `x86_64-linux`. A Raspberry Pi host (Pi 4/5, 64-bit) would land
-  on this platform, so the gap matters before hardware arrives, not after.
-- **`aarch64-darwin` is in the same state** — declared, never built.
+- **`aarch64-linux` is viable but unexercised, by decision (2026-11-01).** It is
+  one of the three systems kept in `systems`. No CI job builds it: the
+  `flake-check` job runs bare `nix flake check`, which covers only the runner's
+  own `x86_64-linux`.
+
+  Exercising it honestly is more expensive than it looks. `nix flake check`
+  *builds and runs* checks, it does not merely evaluate them, and
+  `check-flake-file`'s `buildCommand` invokes `prune-lock-check` — an
+  `aarch64-linux` binary. Verifying it on an x86_64 runner therefore needs
+  qemu/binfmt (slow, inconsistent under the Nix sandbox) or a native ARM
+  runner (paid tier). Evaluation-only checking would prove the checks
+  *evaluate*, which is the realistic rot, but not that they run.
+
+  Decision: defer until a Raspberry Pi host exists, then justify a native
+  builder with a real target. CI stays fast meanwhile. This is a deliberate
+  exception to PRINCIPLES §14, which records it as an accepted gap.
+- **`aarch64-darwin` is in the same state** — declared, never built, deferred
+  for the same reason.
 - **`armv7l` is not available, and cannot be restored by editing a list.** A
   32-bit Pi (Pi 2, Pi Zero, Pi 3 in 32-bit mode) is `armv7l-linux`. It was pruned
   because `nix-auto-follow` publishes no package for it, so flake-file's
@@ -148,7 +160,22 @@ the hard way. See PRINCIPLES §14.
 - **`systems` does not decide a host's platform.** That comes from the
   `platforms` table in `flake-parts/hosts.nix`.
 
- works", and it
+## Decisions and tradeoffs
+
+- **Decision:** Gates before refactor, refactor before kiosk, kiosk before
+  polish.
+  - **Why:** `comin` deploys `main` automatically with no staging gate, so CI is
+    the only protection. A refactor touching both hosts while the gate is
+    host-blind is the worst possible ordering.
+  - **Tradeoff:** delays the visible payoff (a third host) by two items.
+
+- **Decision:** The kiosk is a *milestone*, not a phase.
+  - **Why:** it is a verifiable outcome that proves the architecture, and it
+    gates VM tests. Treating it as a phase would hide that it is the test.
+  - **Tradeoff:** none material.
+
+- **Decision:** `Now` contains no secrets work despite it being in `TODO.md`.
+  - **Why:** it is explicitly "not urgent — the current setup works", and it
     would trade a working system's risk profile for tidiness mid-refactor.
   - **Tradeoff:** `just deploy`'s full rekey stays rough.
 
@@ -200,8 +227,6 @@ also when VM tests become worth starting.
 
 - [x] Fix the README "Adding a host" checklist and topology block (`81b9ee3`).
 - [x] Gate hygiene: passable `--all-systems`, host-aware CI matrix (`8de5142`).
-- [ ] Add a CI job that builds `checks.aarch64-linux` (PRINCIPLES §14) — the Pi
-      path depends on it, and it is small.
 - [ ] Write the host-aware-checks plan (`writing-plans`) — this unblocks the kiosk.
 - [ ] Decide the `my.desktop.enable` question (`design-discussion`) before the
       module split, not during it.
