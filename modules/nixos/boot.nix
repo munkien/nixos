@@ -37,7 +37,6 @@
 
     # Early-Boot & Persistence
     initrd = {
-      systemd.enable = true;
       availableKernelModules = ["nvme" "xhci_pci" "usbhid"];
     };
 

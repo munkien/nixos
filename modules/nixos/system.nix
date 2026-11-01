@@ -1,9 +1,9 @@
 {pkgs, ...}: {
   services = {
-    journald.extraConfig = ''
-      SystemMaxUse=200M
-      MaxFileSec=14day
-    '';
+    journald.settings.Journal = {
+      SystemMaxUse = "200M";
+      MaxFileSec = "14day";
+    };
 
     locate = {
       enable = true;
