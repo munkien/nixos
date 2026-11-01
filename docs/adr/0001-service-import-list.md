@@ -1,7 +1,11 @@
 # ADR-0001: Keep the service import list explicit
 
-**Status:** Accepted
+**Status:** Partially superseded by ADR-0002
 **Date:** 2026-10-28
+**See also:** `docs/adr/0002-service-catalogue.md` — reopens the "two lists that
+must agree" objection with a design this ADR did not examine. The import list
+itself is retained by ADR-0002, so the reasoning below still governs *whether*
+the list exists; ADR-0002 changes only what the list means.
 
 ## Context
 
