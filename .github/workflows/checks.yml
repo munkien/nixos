@@ -18,14 +18,32 @@ jobs:
   # between a typo and every host self-deploying it.
   fleet-assertions:
     runs-on: ubuntu-latest
+    outputs:
+      checks: ${{ steps.discover.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/determinate-nix-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - name: Discover assertion checks from the flake
+        id: discover
+        run: |
+          set -euo pipefail
+          checks=$(nix eval --json ".#checks.x86_64-linux" --apply \
+            's: builtins.filter (n: builtins.match "fleet-assertions-.*" n != null) (builtins.attrNames s)')
+          if [ "$checks" = "[]" ]; then
+            echo "::error::No fleet-assertions checks discovered."
+            exit 1
+          fi
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
+          echo "Discovered: $checks"
+
+  run-fleet-assertions:
+    needs: fleet-assertions
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        check:
-          - fleet-assertions-pc-anders
-          - fleet-assertions-server-home-1
-          - fleet-assertions-no-colmena
-          - fleet-assertions-user-options
+        check: ${{ fromJSON(needs.fleet-assertions.outputs.checks) }}
     steps:
       - uses: actions/checkout@v6
       - uses: DeterminateSystems/determinate-nix-action@main

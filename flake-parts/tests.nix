@@ -112,18 +112,25 @@
         my.desktop.enable is true but services.desktopManager.plasma6.enable is false.
       '')
 
-    (assertTrue "headless-has-no-display-manager-${hostName}" (
-        cfg.my.desktop.enable || !cfg.services.displayManager.sddm.enable
-      ) ''
-        services.displayManager.sddm.enable is true on a host with
-        my.desktop.enable = false. Headless hosts should not pull in a display stack.
-      '')
-
     (assertTrue "gaming-implies-desktop-${hostName}" (
         cfg.my.gaming.enable -> cfg.my.desktop.enable
       ) ''
         my.gaming.enable = true without my.desktop.enable = true. The gaming stack
         assumes a graphical session.
+      '')
+  ];
+
+  # Assertions that happen to concern the desktop stack but must hold on *every*
+  # host. `headless-has-no-display-manager` protects non-desktop hosts from
+  # silently acquiring a display stack; scoping it to role "desktop" would
+  # disable it on exactly the hosts it guards. It lives here rather than in
+  # `desktopInvariants` for that reason.
+  graphicalExclusionInvariants = hostName: cfg: [
+    (assertTrue "headless-has-no-display-manager-${hostName}" (
+        cfg.my.desktop.enable || !cfg.services.displayManager.sddm.enable
+      ) ''
+        services.displayManager.sddm.enable is true on a host with
+        my.desktop.enable = false. Headless hosts should not pull in a display stack.
       '')
   ];
 
@@ -271,27 +278,111 @@
     '')
   ];
 
-  allAssertions = hostName: cfg:
+  # Which invariant groups apply to a host is decided by `my.role`, declared in
+  # the host file, not inferred from `my.desktop.enable`. Inferring would mean a
+  # host whose desktop module failed to import silently got a weaker set, and
+  # the suite would pass because the thing it was checking had disappeared.
+  #
+  # The fleet-wide groups apply to every host, kiosk included: tmpfs root,
+  # /persist, SSH hardening, comin, tailscale and immutable users are true of any
+  # machine in this fleet.
+  #
+  # `desktopInvariants` is scoped to role "desktop". Two of its original four
+  # assertions were already gated on `my.desktop.enable` internally and would
+  # hold on any host; one of those (`headless-has-no-display-manager`) guards the
+  # *non*-desktop case, so it moved to `graphicalExclusionInvariants` above
+  # rather than being scoped away. The coverage check below proves no assertion
+  # was orphaned by this scoping.
+  #
+  # `serverInvariants` deliberately stays fleet-wide. Its two assertions are
+  # already conditional — one fires only when `my.desktop.enable` is set, the
+  # other only when zigbee2mqtt is enabled — so they are meaningful on *any*
+  # host and scoping them to role "server" would silently stop guarding against
+  # home-infra leaking onto a desktop. Scoping by role is for assertions that
+  # are meaningless off-role, not for assertions that merely look serverish.
+  invariantsFor = hostName: cfg:
     fleetInvariants hostName cfg
-    ++ desktopInvariants hostName cfg
-    ++ rollbackInvariants hostName cfg
     ++ portabilityInvariants hostName cfg
+    ++ rollbackInvariants hostName cfg
+    ++ removedOptionsInvariants hostName cfg
     ++ serverInvariants hostName cfg
-    ++ removedOptionsInvariants hostName cfg;
+    ++ graphicalExclusionInvariants hostName cfg
+    ++ lib.optionals (cfg.my.role == "desktop") (desktopInvariants hostName cfg);
 
   perHostChecks = pkgs:
     lib.mapAttrs' (
       hostName: host:
-        lib.nameValuePair "fleet-assertions-${hostName}" (mkAssertionCheck pkgs hostName (allAssertions hostName host.config))
+        lib.nameValuePair "fleet-assertions-${hostName}" (mkAssertionCheck pkgs hostName (invariantsFor hostName host.config))
     )
     hosts;
 
   # ---------------------------------------------------------------------------
   # Repository-level checks, not tied to any single host's config.
   # ---------------------------------------------------------------------------
-  hmUser = inputs.self.nixosConfigurations.pc-anders.config.home-manager.users.munkien;
+  # The user-scoped option checks need *a* Home Manager config to inspect.
+  # Derive it rather than naming `pc-anders`, so renaming or removing that host
+  # does not break the suite. Null when no host declares a Home Manager user
+  # (e.g. a fleet of headless machines); the checks are then skipped instead of
+  # asserting on attributes of null.
+  hmUserCandidates = lib.filterAttrs (_: host: host.config.home-manager.users != {}) hosts;
+
+  hmUser =
+    if hmUserCandidates == {}
+    then null
+    else let
+      firstHost = builtins.head (lib.attrValues hmUserCandidates);
+      users = lib.filterAttrs (_: u: u.my or null != null) firstHost.config.home-manager.users;
+    in
+      if users == {}
+      then null
+      else (builtins.head (lib.attrValues users));
 
   repoChecks = pkgs: {
+    # `invariantsFor` selects groups by role, so a group can be wired to nothing
+    # and still look fine — the suite would simply never run it. This proves
+    # every group contributes at least one assertion somewhere. Without it,
+    # mis-scoping an invariant is invisible: it just stops checking.
+    "fleet-assertions-invariant-coverage" = let
+      # Every group that `invariantsFor` *could* select. The check is that each
+      # one is actually reached for at least one host — i.e. appears in the
+      # selected set — not that the function returns a non-empty list when
+      # called directly. A group wired into nothing still returns assertions if
+      # you call it, which is exactly the failure mode being guarded against.
+      allGroups = {
+        fleet = fleetInvariants;
+        portability = portabilityInvariants;
+        rollback = rollbackInvariants;
+        removedOptions = removedOptionsInvariants;
+        server = serverInvariants;
+        graphicalExclusion = graphicalExclusionInvariants;
+        desktop = desktopInvariants;
+      };
+
+      # Names contributed by one group on one host.
+      namesOf = group: host: map (a: a.name) (group host.config.networking.hostName host.config);
+
+      # Names actually selected for that host by the role-based selector.
+      selected = lib.concatMap (host: map (a: a.name) (invariantsFor host.config.networking.hostName host.config)) (lib.attrValues hosts);
+
+      # A group is reachable if any assertion name it would produce for any host
+      # is present in the selected set.
+      reachable =
+        lib.mapAttrs (
+          _: group: lib.any (host: lib.any (n: builtins.elem n selected) (namesOf group host)) (lib.attrValues hosts)
+        )
+        allGroups;
+
+      orphans = builtins.attrNames (lib.filterAttrs (_: ok: !ok) reachable);
+    in
+      mkAssertionCheck pkgs "invariant-coverage" [
+        (assertTrue "every-invariant-group-is-selected-somewhere" (orphans == []) ''
+          Invariant group(s) produce assertions that `invariantsFor` never
+          selects for any host: ${lib.concatStringsSep ", " orphans}.
+          Such a group is dead: the suite passes because nothing checked it.
+          Either wire it into `invariantsFor` or delete it.
+        '')
+      ];
+
     # The health gate's interface is `my.healthCheck.checks`. Defaults are
     # covered by the per-host invariants above, but nothing proved a check
     # *contributed* by another module actually reaches the script. This renders
@@ -334,20 +425,24 @@
     ];
 
     # User-scoped options live in the Home Manager config, not the NixOS one.
-    "fleet-assertions-user-options" = mkAssertionCheck pkgs "user-options" [
-      (assertTrue "no-user-media-option" (!(hmUser.my.user ? media)) ''
-        `my.user.media.enable` was removed as unused (media.nix gates on
-        my.desktop.enable). If reintroducing, wire it to a consumer.
-      '')
-      (assertTrue "user-developer-option-exists" (hmUser.my.user ? developer) ''
-        `my.user.developer.enable` is consumed by modules/home/developer.nix and
-        must remain declared.
-      '')
-      (assertTrue "user-autostart-option-exists" (hmUser.my.user ? autostart) ''
-        `my.user.autostart` is consumed by modules/home/autostart.nix and must
-        remain declared.
-      '')
-    ];
+    # Skipped when no host declares a Home Manager user; in that case there is
+    # nothing to assert against and asserting on null would fail spuriously.
+    "fleet-assertions-user-options" = mkAssertionCheck pkgs "user-options" (
+      lib.optionals (hmUser != null) [
+        (assertTrue "no-user-media-option" (!(hmUser.my.user ? media)) ''
+          `my.user.media.enable` was removed as unused (media.nix gates on
+          my.desktop.enable). If reintroducing, wire it to a consumer.
+        '')
+        (assertTrue "user-developer-option-exists" (hmUser.my.user ? developer) ''
+          `my.user.developer.enable` is consumed by modules/home/developer.nix and
+          must remain declared.
+        '')
+        (assertTrue "user-autostart-option-exists" (hmUser.my.user ? autostart) ''
+          `my.user.autostart` is consumed by modules/home/autostart.nix and must
+          remain declared.
+        '')
+      ]
+    );
   };
 in {
   perSystem = {

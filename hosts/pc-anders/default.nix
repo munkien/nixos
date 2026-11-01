@@ -15,6 +15,7 @@
   system.stateVersion = "26.11";
 
   my = {
+    role = "desktop";
     desktop.enable = true;
     gaming.enable = true;
     healthCheck.enable = true;

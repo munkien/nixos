@@ -8,6 +8,21 @@
   # subsystem consumed them, which meant one host's profile was described in two
   # files that had to agree.
   options.my = {
+    role = lib.mkOption {
+      type = lib.types.enum ["server" "desktop" "kiosk"];
+      default = "server";
+      description = ''
+        What this machine is for. Selects which invariant group applies in
+        flake-parts/tests.nix. This is not a feature flag: it enables nothing,
+        it only decides which assertions are meaningful for the host.
+
+        Declared rather than inferred from `my.desktop.enable` on purpose.
+        Inferring would mean a host whose desktop module failed to import
+        silently got a weaker invariant set, and the suite would pass because
+        the thing it was checking had disappeared.
+      '';
+    };
+
     desktop.enable = lib.mkEnableOption "Whether this system is a desktop/graphical interface or not. Affects various desktop-related configurations.";
 
     gaming.enable = lib.mkEnableOption "Whether this system is used for gaming. Affects various gaming-related configurations.";
