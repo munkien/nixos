@@ -60,6 +60,7 @@ Everything else is opt-in per host:
 
 | Feature | How it is enabled |
 |---|---|
+| **What kind of machine this is** | `my.role = "server" \| "desktop" \| "kiosk"` |
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
 | Boot-health gate | `my.healthCheck.enable` |
@@ -69,10 +70,18 @@ Everything else is opt-in per host:
 | `nh` wrapper with a local checkout | `my.flakeDir = "/path/to/checkout"` |
 | The `munkien` user + Home Manager | importing `users/munkien` |
 
-The last row matters: `users/munkien` is **not** part of the fleet baseline, so a
-host with no interactive user (a kiosk, say) simply does not import it. The
-`my.*` options above all have safe defaults (`null`/`false`), so a minimal host
-needs none of them.
+`my.role` defaults to `"server"` and selects which invariant group in
+`flake-parts/tests.nix` applies to the host — it enables nothing by itself. It is
+declared rather than inferred from `my.desktop.enable`, because inference would
+mean a host whose desktop module failed to import silently received a weaker set
+of assertions. A host declaring `"desktop"` must also set
+`my.desktop.enable = true`; a kiosk may run a graphical session without either,
+which is the case the option exists for.
+
+The `users/munkien` row matters most for new hosts: `users/munkien` is **not**
+part of the fleet baseline, so a host with no interactive user (a kiosk, say)
+simply does not import it. The `my.*` options above all have safe defaults
+(`null`/`false`), so a minimal host needs none of them.
 
 Note `my.flakeDir` is only used to configure `nh` as a convenience wrapper.
 Deployment does not depend on it — comin deploys from its own clone under
@@ -116,6 +125,7 @@ The fleet is managed using `flake-parts` to provide a clean schema for multi-arc
 
 ### Fleet-Wide Feature Flags
 We declare custom fleet-wide flags in `modules/nixos/profile.nix` within the `my` namespace. They live in one module regardless of whether NixOS or Home Manager consumes them, so a host's profile is described in one place:
+- `my.role`: What kind of machine this is (`server`, `desktop`, `kiosk`). Selects which invariant group applies; enables nothing.
 - `my.desktop.enable`: Toggles desktop environments, display managers, graphic stacks, and graphical applications.
 - `my.gaming.enable`: Activates gaming optimizations, Steam, GameMode, and GameScope.
 - `my.user.developer.enable`: Toggles user-scoped developer tooling (Home Manager).
@@ -346,8 +356,15 @@ invariants the fleet relies on. They do not boot anything, so they run in second
 and are cheap enough to gate every push.
 
 ```bash
+# Which assertion checks exist is derived from the flake, not from this list.
+nix eval --json .#checks.x86_64-linux --apply \
+  's: builtins.filter (n: builtins.match "fleet-assertions-.*" n != null) (builtins.attrNames s)'
+
+# One host's assertions:
 nix build .#checks.x86_64-linux.fleet-assertions-pc-anders
-nix build .#checks.x86_64-linux.fleet-assertions-server-home-1
+
+# Everything, including the host-agnostic repo checks:
+nix flake check
 ```
 
 Coverage is deliberately split between **relationships** (durable against
@@ -358,9 +375,19 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Fleet invariants | tmpfs root, `/persist` neededForBoot, SSH password auth off, Tailscale and comin enabled |
 | Stateless root | `users.mutableUsers = false` (see below) |
 | Rollback safety | boot counting on, `tries` within `configurationLimit`, health gate enabled, and the `Requires=`/`Before=` wiring that makes the gate actually block blessing |
-| Desktop relationships | graphical ⇒ SDDM + Plasma; headless ⇒ no display manager; gaming ⇒ desktop |
+| Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
+| Graphical exclusion | a non-desktop host must not acquire a display manager |
 | Server boundaries | home-infra arion services never land on a desktop host; zigbee2mqtt implies a broker |
+| Role consistency | `my.role = "desktop"` implies `my.desktop.enable` |
 | Removed options | `my.server.enable` / `my.user.media.enable` cannot silently return |
+
+Which groups apply is decided by `my.role`. Everything above is fleet-wide
+except the desktop relationships, which only run on hosts declaring
+`role = "desktop"`. A host with no desktop — a kiosk — still gets the fleet,
+rollback, portability, server-boundary and graphical-exclusion groups.
+`fleet-assertions-invariant-coverage` fails if any group ends up selected by
+nobody, so scoping an assertion away by mistake is an error rather than a
+silent loss of coverage.
 
 **`users.mutableUsers = false` is required.** With a tmpfs root, `/etc` is
 ephemeral; mutable users would write account and password changes to a filesystem
