@@ -57,8 +57,13 @@
   # networking.hostName is set by flake-parts/hosts.nix from the directory name.
   age.rekey.hostPubkey = lib.strings.trim (builtins.readFile ./hostPubkey.pub);
 
+  # /etc/machine-id is bind-mounted from /persist by preservation.nix
+  # (inInitrd = true). Do NOT also set environment.etc."machine-id": setup-etc.pl
+  # then tries to atomically rename a tmpfs-root temp file onto the
+  # *separate* /persist mount, which fails with EXDEV ("could not create
+  # symlink /etc/machine-id") and aborts activation with status 4.
+  # Committing is disabled so early boot cannot overwrite the persisted ID.
   systemd.services.systemd-machine-id-commit.enable = false;
-  environment.etc."machine-id".text = "5f8c8eac5b85429fb8dc3d633e5b42e6";
 
   environment.sessionVariables = {
     LIBVA_DRIVER_NAME = "radeonsi";
