@@ -29,12 +29,16 @@
   # never used — so the rule matched an empty directory while the state it was
   # meant to protect lived somewhere else entirely.
   #
-  # preserveAt is still what creates the directory on first boot; the
-  # tmpfiles rule only guarantees it exists before the mount below.
+  # preserveAt already puts entries under /persist, so the path below is the
+  # one *relative to that mount*: "/var/lib/comin" becomes
+  # /persist/var/lib/comin. Writing "/persist/var/lib/comin" here produces
+  # /persist/persist/var/lib/comin, and preservation binds that over the real
+  # path — stacking a second, empty mount on top of the BindPaths entry below
+  # and hiding it. That is exactly what happened on the first attempt.
   preservation = {
     preserveAt."/persist" = {
       directories = [
-        "/persist/var/lib/comin"
+        "/var/lib/comin"
       ];
     };
   };
