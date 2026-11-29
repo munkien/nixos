@@ -3,11 +3,10 @@
   inputs,
   lib,
   osConfig,
-  config,
   claudeDesktop,
   ...
 }:
-lib.mkIf (osConfig.my.desktop.enable && config.my.user.developer.enable) {
+lib.mkIf (osConfig.my.desktop.enable && osConfig.my.user.developer.enable) {
   home.packages = with pkgs; [
     alejandra
     statix

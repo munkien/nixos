@@ -1,6 +1,5 @@
 {
   lib,
-  config,
   osConfig,
   ...
 }:
@@ -18,5 +17,5 @@ lib.mkIf osConfig.my.desktop.enable {
         '';
       };
     })
-    config.my.user.autostart);
+    osConfig.my.user.autostart);
 }

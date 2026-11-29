@@ -42,7 +42,6 @@
         virt-manager
 
         kdePackages.kate
-        vscodium
 
         # AI
         unsloth-desktop
