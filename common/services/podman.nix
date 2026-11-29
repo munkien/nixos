@@ -36,6 +36,12 @@ in {
       calendar = "daily";
     };
 
+    # quadlet-nix's generated timer sets only OnCalendar, so a run missed while
+    # the host was off is skipped rather than fired on next boot. arion's timer
+    # set Persistent = true and the behaviour is worth keeping: an unattended
+    # server is exactly the case where a boot can straddle the window.
+    systemd.timers.podman-auto-update.timerConfig.Persistent = true;
+
     # Grant the interactive user container access, if the host declares one.
     # Deliberately keyed off `my.containers.user` rather than a hardcoded name:
     # a host with no interactive account (e.g. a kiosk) must still evaluate.

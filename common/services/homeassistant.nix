@@ -18,6 +18,11 @@ _: {
       # Was arion's `privileged = true`; podman flag, no quadlet option.
       podmanArgs = ["--privileged"];
     };
-    serviceConfig.Restart = "always";
+    # arion wired every container behind network-online.target; quadlet adds no
+    # ordering. Restored explicitly.
+    unitConfig = {
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
   };
 }

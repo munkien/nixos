@@ -68,6 +68,12 @@ in {
       ];
       networks = ["internal_net"];
     };
-    serviceConfig.Restart = "always";
+    # arion wired every container behind network-online.target; quadlet adds no
+    # ordering, so a container that needs DNS or a registry at start could race
+    # the network on a fast boot. Restored explicitly.
+    unitConfig = {
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
   };
 }

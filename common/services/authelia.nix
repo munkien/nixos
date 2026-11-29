@@ -102,6 +102,12 @@ in {
         "9091:9091"
       ];
     };
-    serviceConfig.Restart = "always";
+    # arion wired every container behind network-online.target; quadlet adds no
+    # ordering. Restored explicitly: authelia reaches ACME and the session
+    # backend over the network at start.
+    unitConfig = {
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
   };
 }

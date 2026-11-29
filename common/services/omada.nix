@@ -28,7 +28,13 @@ _: {
       # Was arion's `stop_grace_period = "60s"`.
       stopTimeout = 60;
     };
-    serviceConfig.Restart = "always";
+    # arion wired every container behind network-online.target; quadlet adds no
+    # ordering. Restored explicitly -- omada binds host ports and starts
+    # mongodb, so it is the most sensitive to a network race at boot.
+    unitConfig = {
+      After = ["network-online.target"];
+      Wants = ["network-online.target"];
+    };
   };
 
   # Exposure (firewall) is declared by the host via my.services.
