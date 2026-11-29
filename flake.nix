@@ -70,7 +70,7 @@
       url = "github:NixOS/nixos-hardware/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-24.11";
     quadlet-nix.url = "github:mirkolenz/quadlet-nix/v1";
     nixvim = {
       url = "github:nix-community/nixvim";
