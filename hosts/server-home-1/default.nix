@@ -9,6 +9,9 @@
 
     # Quadlet-Nix module for Podman container management
     ../../../modules/nixos/quadlet-nix.nix
+    
+    # SSH key auto-loading configuration
+    ../../../modules/nixos/profile.nix
 
     # Services
     ../../common/services/arion.nix
@@ -110,8 +113,13 @@
   boot.kernelPackages = pkgs.linuxPackages_latest;
   age.rekey.hostPubkey = lib.strings.trim (builtins.readFile ./hostPubkey.pub);
 
-  # Enable Quadlet-Nix for Podman container management
-  virtualisation.quadlet.enable = true;
+  # Enable SSH key auto-loading on login
+  my.sshKeyAutoLoad = {
+    enable = true;
+    keys = "/home/munkien/.ssh/id_ed25519";
+  };
+
+  # Home Manager users with Quadlet-Nix integration
 
   # Sleep and hibernation
   systemd.targets = {

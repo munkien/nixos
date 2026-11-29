@@ -50,4 +50,29 @@
       };
     };
   };
+
+  # SSH key auto-loading configuration
+  sshKeyAutoLoad = lib.mkOption {
+    type = lib.types.submodule {
+      options = {
+        enable = lib.mkEnableOption "automatically load SSH keys on login";
+
+        keys = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          description = "Space-separated list of paths to SSH private key files";
+        };
+      };
+    };
+    default = {
+      enable = false;
+      keys = "";
+    };
+    example = {
+      enable = true;
+      keys = "/home/munkien/.ssh/id_ed25519 /home/munkien/.ssh/github";
+    };
+  };
+
+  config.my.sshKeyAutoLoad = sshKeyAutoLoad;
 }
