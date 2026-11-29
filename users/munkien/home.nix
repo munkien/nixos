@@ -41,6 +41,9 @@
         qemu
         virt-manager
 
+        kdePackages.kate
+        vscodium
+
         # AI
         unsloth-desktop
         claude-code
