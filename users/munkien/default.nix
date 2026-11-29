@@ -15,7 +15,7 @@
     isNormalUser = true;
     hashedPasswordFile = config.age.secrets.munkien_password_hashed.path;
     description = "Anders";
-    extraGroups = ["networkmanager" "wheel" "podman" "docker"];
+    extraGroups = ["networkmanager" "wheel" "podman" "docker" "kvm"];
     shell = pkgs.fish;
     openssh.authorizedKeys.keys = [(lib.strings.trim (builtins.readFile ./userkey.pub))];
   };

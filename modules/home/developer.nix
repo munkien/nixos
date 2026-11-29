@@ -4,6 +4,7 @@
   lib,
   osConfig,
   config,
+  claudeDesktop,
   ...
 }:
 lib.mkIf (osConfig.my.desktop.enable && config.my.user.developer.enable) {
@@ -21,6 +22,10 @@ lib.mkIf (osConfig.my.desktop.enable && config.my.user.developer.enable) {
     mqttx
     claude-code
     opencode
+    # .desktop entry, icon and MIME handler for Claude Desktop. Installed per
+    # user rather than through environment.systemPackages, which every host
+    # shares: only desktops with my.user.developer.enable need it.
+    claudeDesktop
   ];
 
   programs.vscodium = {

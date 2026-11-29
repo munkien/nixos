@@ -24,8 +24,13 @@
 
   services.comin.enable = true;
 
+  # Claude Desktop runs the app in an embedded VM (Cowork) and keeps the login
+  # session alive over vsock, so it needs KVM access and the vhost_vsock device
+  # in addition to libvirt. The munkien user is in the "kvm" group via
+  # users/munkien/default.nix.
   virtualisation.docker.enable = true;
   virtualisation.libvirtd.enable = true;
+  boot.kernelModules = ["kvm-amd" "vhost_vsock"]; # pc-anders has a Ryzen (amdgpu) iGPU
 
   hardware = {
     facter = {

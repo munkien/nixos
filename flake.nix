@@ -1,4 +1,4 @@
-# DO-NOT-EDIT. This file was auto-generated using github:vic/flake-file.
+# DO-NOT-EDIT. This file was auto-generated using github:denful/flake-file.
 # Use `nix run .#write-flake` to regenerate it.
 {
   outputs = inputs: import ./outputs.nix inputs;
@@ -9,6 +9,10 @@
     agenix-shell.url = "github:aciceri/agenix-shell";
     antigravity-nix.url = "github:jacopone/antigravity-nix";
     arion.url = "github:hercules-ci/arion";
+    claude-desktop = {
+      url = "github:k3d3/claude-desktop-linux-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     comin.url = "github:nlewo/comin";
     disko.url = "github:nix-community/disko";
     flake-file.url = "github:vic/flake-file";

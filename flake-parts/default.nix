@@ -46,6 +46,11 @@ in {
     arion.url = "github:hercules-ci/arion";
     import-tree.url = "github:denful/import-tree";
     comin.url = "github:nlewo/comin";
+    # Follows the flake's own nixpkgs instead of pinning a second copy.
+    claude-desktop = {
+      url = "github:k3d3/claude-desktop-linux-flake";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Strip only the platforms that cannot run the flake-file check; the rest keep

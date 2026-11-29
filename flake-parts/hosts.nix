@@ -20,6 +20,28 @@
     server-home-1 = "x86_64-linux";
   };
 
+  # Claude Desktop (the Electron Linux build of the official app).
+  #
+  # Upstream k3d3/claude-desktop-linux-flake is pinned to nixpkgs-unstable and
+  # calls `nodePackages.asar`, which current nixpkgs removed:
+  #   error: nodePackages has been removed. Many packages are now available at
+  #   the top level (e.g. `pkgs.package-name`).
+  # Pinning a second nixpkgs just for this package would drag another Electron
+  # and glibc into the fleet, so the derivation is re-called against this repo's
+  # pkgs with the one broken argument replaced. Upstream's `claude-desktop.nix`
+  # takes exactly the arguments listed below; re-read it when bumping the input.
+  #
+  # The result is the plain `claude-desktop` package — the app does not need an
+  # FHS root to run, so upstream's `-with-fhs` variant is not used.
+  mkClaudeDesktop = pkgs: let
+    upstream = inputs.claude-desktop.packages.${pkgs.system};
+  in
+    pkgs.callPackage "${inputs.claude-desktop}/pkgs/claude-desktop.nix" {
+      inherit (upstream) patchy-cnb;
+      inherit (pkgs) p7zip icoutils makeDesktopItem makeWrapper imagemagick perl;
+      nodePackages.asar = pkgs.asar;
+    };
+
   mkHost = name:
     inputs.nixpkgs.lib.nixosSystem {
       system = platforms.${name};
@@ -28,6 +50,14 @@
         ../hosts/${name}
         {networking.hostName = name;}
         (inputs.import-tree ../modules/nixos)
+        # `_module.args` rather than `specialArgs` so the package is evaluated
+        # from the host's own `pkgs`, which is the only way the unfree
+        # `claude-desktop` inherits the final configuration's settings. Only
+        # hosts that ask for it (my.claudeDesktop.enable) ever force it.
+        # `pkgs.appendOverlays` keeps the configuration's settings — importing
+        # `inputs.nixpkgs` directly would lose allowUnfree and the fleet
+        # overlays, which is what the other flakes in this repo get wrong.
+        ({pkgs, ...}: {_module.args.claudeDesktop = mkClaudeDesktop pkgs;})
       ];
     };
 in {
