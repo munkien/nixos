@@ -72,7 +72,6 @@
     };
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     quadlet-nix.url = "github:mirkolenz/quadlet-nix/v1";
-    quadlet-nix.inputs.nixpkgs.follows = "nixpkgs";
     nixvim = {
       url = "github:nix-community/nixvim";
       inputs.nixpkgs.follows = "nixpkgs";
