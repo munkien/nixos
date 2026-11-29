@@ -161,7 +161,7 @@
       protonmail-desktop
       proton-vpn
       rclone
-      libreoffice-qt-fresh
+      libreoffice-qt-stable
       tor-browser
       wezterm
       arp-scan
@@ -170,7 +170,10 @@
       virt-manager
 
       # AI
+      unsloth-desktop
       claude-code
+
+      # Midtfyns
       google-chrome
 
       # Gaming

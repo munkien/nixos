@@ -54,10 +54,16 @@
         };
       };
     };
-    logitech.wireless = {
-      enable = true;
-      enableGraphical = true;
-    };
+    logitech.wireless.enable = true;
+  };
+
+  # Replaces the removed `hardware.logitech.wireless.enableGraphical`. Note that
+  # programs.solaar.enable only ships the package: autostart requires
+  # userService.enable, which is off by default. This preserves the previous
+  # behaviour of starting Solaar at login.
+  programs.solaar = {
+    enable = true;
+    userService.enable = true;
   };
 
   # networking.hostName is set by flake-parts/hosts.nix from the directory name.
