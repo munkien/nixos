@@ -10,6 +10,7 @@
     ./wifi.nix
 
     ./ollama.nix
+    ./nixi.nix
   ];
 
   system.stateVersion = "26.11";

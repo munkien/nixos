@@ -51,6 +51,16 @@ in {
       url = "github:k3d3/claude-desktop-linux-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # nixi: an AI agent for managing NixOS systems (TUI + web UI, bring your own
+    # LLM). Upstream lives on Codeberg, not GitHub. Only `packages.<system>.default`
+    # is exposed as a plain CLI; it also ships a `nixosModules.default` web-daemon
+    # service, which is deliberately not used here — pc-anders takes the binary.
+    # `inputs.nixpkgs.follows` keeps it on the fleet's nixpkgs instead of adding a
+    # second one, matching the claude-desktop entry above.
+    nixi = {
+      url = "git+https://codeberg.org/ewrogers/nixi";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Strip only the platforms that cannot run the flake-file check; the rest keep
