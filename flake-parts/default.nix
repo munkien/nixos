@@ -30,6 +30,16 @@ in {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
     flake-file.url = "github:vic/flake-file";
+
+    # Declared explicitly because flake-file generates flake.nix from this set.
+    # Previously this input existed only as a side effect of importing
+    # flakeModules.nix-auto-follow; dropping that module (see the imports block
+    # below) would otherwise delete the input from flake.nix. prune-lock needs
+    # the input even though the module is gone.
+    nix-auto-follow = {
+      url = "github:fzakaria/nix-auto-follow";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nixos-hardware.url = "github:NixOS/nixos-hardware/master";
     preservation.url = "github:WilliButz/preservation";
     disko.url = "github:nix-community/disko";
@@ -69,7 +79,27 @@ in {
 
   imports = [
     inputs.flake-file.flakeModules.default
-    inputs.flake-file.flakeModules.nix-auto-follow
+
+    # NOT flakeModules.nix-auto-follow. That module rewrites flake.lock as a
+    # side effect of *evaluating* the flake, and it writes the opposite of what
+    # check-flake-file's prune-lock wants: the module normalises
+    # flake-parts_2.nixpkgs-lib back to "nixpkgs-lib", while prune-lock (and
+    # therefore the check) requires the deduplicated "nixpkgs-lib_2".
+    #
+    # The two can never agree, so any lockfile satisfying the check is rewritten
+    # on the next evaluation. Against a normal worktree that looks like a
+    # perpetual dirty lock; against a read-only clone it is fatal:
+    #
+    #   error: cannot write modified lock file of flake
+    #   'git+file:///var/lib/comin/repository?rev=...' (use --no-write-lock-file to ignore)
+    #
+    # which is exactly how comin's bare clone failed to deploy. Dropping the
+    # module removes the write; check-flake-file still enforces flattening, so
+    # no coverage is lost — it is verified by
+    # `nix run github:fzakaria/nix-auto-follow -- --check flake.lock` instead
+    # (documented in the README).
+    #
+    # The `nix-auto-follow` *input* stays: prune-lock depends on it.
     inputs.agenix-rekey.flakeModule
     inputs.agenix-shell.flakeModules.default
     inputs.home-manager.flakeModules.home-manager
