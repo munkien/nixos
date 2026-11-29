@@ -1,208 +1,113 @@
-# Quadlet-Nix Setup for home-server-1
+# Quadlet containers on home-server-1
 
-This document describes the Quadlet-Nix setup on home-server-1, enabling rootless Podman container management via Quadlet (systemd-style units).
+How the home-infra containers are declared. This replaces `QUADLET-NIX-SETUP.md`
+and `QUADLET-NIX-DATA-SETUP.md`, which described a module layout
+(`modules/nixos/quadlet-nix.nix`, `virtualisation.quadlet.users.<name>`) and an
+upstream fork (`mirkolenz/quadlet-nix`) that this repo never used. They also
+proposed relocating service data to `/data/...`, which is not what happened:
+the container volumes still point at the original paths, so no data moves.
 
-## What is Quadlet-Nix?
+## Upstream
 
-Quadlet-Nix ([mirkolenz/quadlet-nix](https://github.com/mirkolenz/quadlet-nix)) provides a NixOS module that allows you to:
-- Run rootless Podman containers using Quadlet (systemd-style units)
-- Manage containers declaratively in Nix configuration
-- Enable Home Manager integration for user-level container management
+[`SEIAROTg/quadlet-nix`](https://github.com/SEIAROTg/quadlet-nix), pinned in
+`flake-parts/default.nix`. It has no `nixpkgs` input, so there is no
+`inputs.nixpkgs.follows` to set.
 
-## Overview of Changes
+Provides two modules, `nixosModules.quadlet` and `homeManagerModules.quadlet`.
+Only the NixOS module is used. It is imported by `hosts/server-home-1/default.nix`.
 
-### 1. Added quadlet-nix Input to flake.nix
-```nix
-quadlet-nix.url = "github:mirkolenz/quadlet-nix/v1";
-quadlet-nix.inputs.nixpkgs.follows = "nixpkgs";
-```
+## What quadlet owns, and what it does not
 
-### 2. Created Quadlet-Nix Module
-**File:** `modules/nixos/quadlet-nix.nix`
+Importing the module does **not** enable podman on its own — it installs the
+generated systemd units for whatever is declared under `virtualisation.quadlet`
+and enables podman as a consequence (`mkIf (cfg.enable || anyObjectsDeclared)`).
 
-Defines:
-- Podman group for rootless containers
-- Home Manager PATH configuration
-- Pre-configured containers for homelab services:
-  - Web server (nginx)
-  - Database (postgres)
-  - Frigate camera server
-  - Home Assistant
-  - Mosquitto MQTT broker
-  - Zigbee2MQTT
-  - Authelia reverse proxy
-  - Home Assistant Supervisor
-  - Caddy reverse proxy
-  - Matter.js Server
-  - Gatus health monitor
-  - Glances system monitor
-  - Arion container
+These podman-level settings are *not* provided by quadlet-nix and live in
+`common/services/podman.nix` instead:
 
-### 3. Created Home Manager Quadlet Module
-**File:** `modules/home-manager/quadlet-home.nix`
+- `virtualisation.podman.dockerSocket.enable`
+- adding `my.containers.user` to the `podman` / `docker` groups
+- preserving `/var/lib/containers` (images/layers are state, not config)
 
-Provides:
-- Podman enablement in Home Manager
-- User-level quadlet configuration
-- Example pod management service
+Podman auto-update *is* provided, via `virtualisation.quadlet.autoUpdate`.
 
-### 4. Updated server-home-1 Configuration
-**File:** `hosts/server-home-1/default.nix`
+## Where a container is declared
 
-Added:
-```nix
-# Import Quadlet-Nix module
-../../../modules/nixos/quadlet-nix.nix
-
-# Enable Podman group for rootless containers
-users.groups.podman = { name = "podman"; };
-
-# Home Manager users with quadlet integration
-home-manager.users.munkien = { ... };
-
-# Enable Quadlet-Nix
-virtualisation.quadlet.enable = true;
-```
-
-### 5. Updated User Configuration
-**File:** `users/munkien/home.nix`
-
-Added:
-- Podman enablement in Home Manager
-- Quadlet user configuration for munkien
-- Home Manager quadlet module import
-
-## Running the Configuration
-
-### Step 1: Verify Configuration Syntax
-```bash
-# Build the host configuration to check for errors
-nix build --flake hosts/server-home-1#config
-```
-
-### Step 2: Apply Configuration
-```bash
-sudo nixos-rebuild switch --flake .
-```
-
-### Step 3: Enable Podman Service
-```bash
-# Start Podman service
-sudo systemctl start podman.socket
-
-# Enable it to start on boot
-sudo systemctl enable podman.socket
-```
-
-### Step 4: Add User to Podman Group
-```bash
-# Ensure you're in the podman group
-sudo usermod -aG podman munkien
-
-# Reload systemd user sessions
-new-session --user munkien || exit 1
-systemctl --user restart podman.socket
-```
-
-### Step 5: Create First Quadlet Container
-```bash
-# As a regular user (not root)
-podman run -d \
-  --name my-container \
-  --cpus=1 \
-  --memory=512M \
-  nginx:latest
-
-# Check the Quadlet unit was created
-systemctl list-units --type=quadlet
-
-# View container status
-sudo systemctl status quadlet-podman@my-container
-
-# Stop and remove container
-sudo systemctl stop quadlet-podman@my-container
-podman rm my-container
-```
-
-## Example: Running a Container
-
-### Create a web server container:
-```bash
-# As regular user
-podman run -d \
-  --name web-server \
-  -p 8080:80 \
-  nginx:latest
-```
-
-### View Quadlet unit:
-```bash
-systemctl status quadlet-podman@web-server
-```
-
-### Stop container:
-```bash
-sudo systemctl stop quadlet-podman@web-server
-```
-
-## Home Manager Integration
-
-Quadlet-Nix integrates with Home Manager, allowing users to define their own containers:
+Each service owns its own container, in `common/services/<service>.nix`. The
+declaration surface is:
 
 ```nix
-# In ~/.config/home-manager/home.nix
-home-manager.users.yourusername = { pkgs, ... }: {
-  services.podman.containers.myapp = {
-    image = "myimage:latest";
-    autoStart = true;
+virtualisation.quadlet.containers.<unit-name> = {
+  # podman flags (image, volumes, ports, env, ...) nest under containerConfig
+  containerConfig = {
+    image = "ghcr.io/example/thing:stable";
+    name = "thing";                       # ContainerName=
+    volumes = [ "/host/path:/container/path" ];
+    environments.TZ = "Europe/Copenhagen";
+    environmentFiles = [ config.age.secrets.foo.path ];
+    publishPorts = [ "8080:8080" ];
+    networks = [ "host" ];                # `host` == old network_mode = "host"
+    devices = [ "/dev/dri/renderD128:/dev/dri/renderD128" ];
   };
-  
-  # Quadlet user configuration
-  virtualisation.quadlet.users.homeuser = {
-    containerConfig.Image = "nginx:latest";
-    extraPodmanArgs = [ "--cpus=1" "--memory=512M" ];
-  };
+  # systemd flags stay at the container level
+  serviceConfig.Restart = "always";
 };
 ```
 
-## Benefits
+`containerConfig` vs container level is the one thing that bites: everything
+that becomes a `[Container]` key goes in `containerConfig`; `serviceConfig`,
+`unitConfig` and `autoStart` stay outside it.
 
-1. **Declarative Configuration**: Define containers in Nix config
-2. **Easy Rollbacks**: Rebuild configuration to restore state
-3. **User Management**: Home Manager integration for user-specific configs
-4. **Systemd Integration**: Use familiar `systemctl` commands
-5. **Rootless Containers**: Better security with rootless Podman
+`podmanArgs` has no typed equivalent for a few flags — `--privileged` in
+particular is passed as `podmanArgs = [ "--privileged" ]`.
 
-## Resources
+## The containers
 
-- [Quadlet-Nix GitHub](https://github.com/mirkolenz/quadlet-nix)
-- [Home Manager Documentation](https://nix-community.github.io/home-manager/)
-- [Podman Quadlet Integration](https://docs.podman.io/en/latest/markdown/podman-systemd.service.1.html)
+| Unit | File | Network | Notes |
+|------|------|---------|-------|
+| `frigate` | `common/services/frigate.nix` | `internal_net` | `--privileged`, `/dev/dri` passthrough, config bind-mounted from the store |
+| `homeassistant` | `common/services/homeassistant.nix` | `host` | `--privileged`, dbus socket |
+| `authelia` | `common/services/authelia.nix` | bridged | publishes 9091; secrets as `environmentFiles` |
+| `omada` | `common/services/omada.nix` | `host` | `stopTimeout = 60` |
+| `matterjs-server` | `common/services/matterjs-server.nix` | `host` | `Restart = "unless-stopped"` |
+| `ialarm2mqtt` | `common/services/ialarm2mqtt.nix` | bridged | config secret bind-mounted ro |
 
-## Troubleshooting
+`mosquitto` and `zigbee2mqtt` are **native NixOS services**, not containers, and
+are unaffected by quadlet.
 
-### Container not starting:
+## Shared networks
+
+`internal_net` is declared once in `common/services/quadlet-networks.nix`.
+Declaring the same network in two modules is an evaluation error, so it does not
+belong in any single service file.
+
+## Data directories
+
+No paths moved. Each volume still points at its original location, and the
+directories are created by `systemd.tmpfiles.rules` in the owning module
+(omada previously used an activation script for this; it is now tmpfiles).
+
+Because `/` is a stateless tmpfs on this host, anything under `/persist` must be
+listed in `preservation.preserveAt`. Adding a container with a new persistent
+path means adding it there too, or its data disappears on reboot.
+
+## Exposure
+
+Firewall and Caddy vhosts are declared in the host's `my.services.<name>`
+(`modules/nixos/services.nix`), not in the container definitions. A container
+that publishes a port and has no `my.services` entry is reachable only from the
+host itself.
+
+## Inspecting what was generated
+
 ```bash
-# Check logs
-journalctl -u quadlet-podman@container-name -f
+# The exact systemd unit text quadlet will install
+nix eval --raw ".#nixosConfigurations.server-home-1.config.virtualisation.quadlet.containers.frigate._configText"
 
-# Verify Podman is running
-podman info
+# On the running host
+sudo systemctl list-units --type=service | grep -i frigate
+journalctl -u frigate -f
 ```
 
-### Permission issues:
-```bash
-# Ensure user is in podman group
-id munkien
-
-# Check group membership
-groups munkien
-```
-
-## Next Steps
-
-1. Customize containers for your specific homelab needs
-2. Add persistent volumes for data storage
-3. Configure networking between containers
-4. Set up container dependencies (pods)
-5. Monitor and manage containers via Quadlet
+Quadlet units are generated into `/run/systemd/generator` at boot; the source of
+truth is `/etc/containers/systemd/*.quadlet`, written by this flake.

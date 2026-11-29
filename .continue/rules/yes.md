@@ -20,7 +20,6 @@
 - [agenix-rekey](https://github.com/oddlama/agenix-rekey)
 - [agenix-shell](https://github.com/aciceri/agenix-shell)
 - [antigravity-nix](https://github.com/jacopone/antigravity-nix)
-- [arion](https://github.com/hercules-ci/arion)
 - [comin](https://github.com/nlewo/comin)
 - [disko](https://github.com/nix-community/disko)
 - [flake-file](https://github.com/vic/flake-file)
@@ -36,13 +35,12 @@
 - [nixvim](https://github.com/nix-community/nixvim)
 - [plasma-manager](https://github.com/nix-community/plasma-manager)
 - [preservation](https://github.com/WilliButz/preservation)
-
+- [quadlet-nix](https://github.com/SEIAROTg/quadlet-nix)
 # External Dependencies
 - `github:ryantm/agenix`
 - `github:oddlama/agenix-rekey`
 - `github:aciceri/agenix-shell`
 - `github:jacopone/antigravity-nix`
-- `github:hercules-ci/arion`
 - `github:nlewo/comin`
 - `github:nix-community/disko`
 - `github:vic/flake-file`
@@ -58,4 +56,4 @@
 - `github:nix-community/nixvim`
 - `github:nix-community/plasma-manager`
 - `github:WilliButz/preservation`
-
+- `github:SEIAROTg/quadlet-nix`

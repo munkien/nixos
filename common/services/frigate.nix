@@ -41,27 +41,33 @@ in {
     }
   ];
 
-  virtualisation.arion.projects.home-infra.settings.services.frigate.service = {
-    image = "ghcr.io/blakeblackshear/frigate:stable";
-    privileged = true;
-    devices = [
-      "/dev/dri/renderD128:/dev/dri/renderD128"
-    ];
-    volumes = [
-      "/var/lib/frigate/config:/config"
-      "${frigateYaml}:/config/config.yml:ro"
-      "/media/frigate:/media/frigate"
-      "/etc/localtime:/etc/localtime:ro"
-      "/var/lib/frigate/shm:/dev/shm"
-    ];
-    env_file = [
-      config.age.secrets."frigate".path
-    ];
-    ports = [
-      "8554:8554"
-      "5000:5000"
-    ];
-    networks = ["internal_net"];
-    restart = "always";
+  virtualisation.quadlet.containers.frigate = {
+    containerConfig = {
+      image = "ghcr.io/blakeblackshear/frigate:stable";
+      name = "frigate";
+
+      # `privileged` has no dedicated quadlet option; it is a podman flag.
+      podmanArgs = ["--privileged"];
+
+      devices = [
+        "/dev/dri/renderD128:/dev/dri/renderD128"
+      ];
+      volumes = [
+        "/var/lib/frigate/config:/config"
+        "${frigateYaml}:/config/config.yml:ro"
+        "/media/frigate:/media/frigate"
+        "/etc/localtime:/etc/localtime:ro"
+        "/var/lib/frigate/shm:/dev/shm"
+      ];
+      environmentFiles = [
+        config.age.secrets."frigate".path
+      ];
+      publishPorts = [
+        "8554:8554"
+        "5000:5000"
+      ];
+      networks = ["internal_net"];
+    };
+    serviceConfig.Restart = "always";
   };
 }

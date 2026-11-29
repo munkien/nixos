@@ -1,20 +1,23 @@
 _: {
-  virtualisation.arion.projects.home-infra.settings.services.homeassistant.service = {
-    image = "ghcr.io/home-assistant/home-assistant:stable";
-    container_name = "homeassistant";
+  virtualisation.quadlet.containers.homeassistant = {
+    containerConfig = {
+      image = "ghcr.io/home-assistant/home-assistant:stable";
+      name = "homeassistant";
 
-    environment = {
-      TZ = "Europe/Copenhagen";
+      environments.TZ = "Europe/Copenhagen";
+
+      volumes = [
+        "/persist/var/lib/homeassistant:/config"
+        "/etc/localtime:/etc/localtime:ro"
+        "/run/dbus:/run/dbus:ro"
+      ];
+
+      # Was arion's `network_mode = "host"`; quadlet expresses it as the `host`
+      # network. Same semantics: the container shares the host netns.
+      networks = ["host"];
+      # Was arion's `privileged = true`; podman flag, no quadlet option.
+      podmanArgs = ["--privileged"];
     };
-
-    volumes = [
-      "/persist/var/lib/homeassistant:/config"
-      "/etc/localtime:/etc/localtime:ro"
-      "/run/dbus:/run/dbus:ro"
-    ];
-
-    network_mode = "host";
-    privileged = true;
-    restart = "always";
+    serviceConfig.Restart = "always";
   };
 }

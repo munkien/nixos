@@ -120,8 +120,9 @@ it is free to fix.
   `my.graphical.enable` and friends have assertions so dead config cannot
   silently return. Do not delete a guard to make an error go away; fix the cause.
 - **A guard must be negative-tested.** The first `containers-user-exists`
-  assertion used `hasAttr`, which was circular — the arion module itself creates
-  the entry, so any name "exists". It now checks `isNormalUser`. A circular
+  assertion used `hasAttr`, which was circular — the module that configures
+  containers itself creates the entry, so any name "exists". It now checks
+  `isNormalUser`. A circular
   assertion passes forever and gives false confidence.
 - **Prefer relationships over lists.** "Server services never reach the
   workstation" beats an exhaustive enumerations that must be edited on every
@@ -258,3 +259,4 @@ record why.
    a side effect of another change.
 3. **Say the conflict out loud.** "I chose X over Y because Z, and here is what
    it costs" is always acceptable. Silently picking one is not.
+4. Never pass --no-verify or -n to git commit. If the pre-commit nh os build hook fails, read the Nix evaluation error, fix the .nix files, stage the fixes, and retry the commit.

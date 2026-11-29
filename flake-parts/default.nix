@@ -93,10 +93,6 @@ in {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    arion = {
-      url = "github:hercules-ci/arion";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     import-tree.url = "github:denful/import-tree";
     comin = {
       url = "github:nlewo/comin";

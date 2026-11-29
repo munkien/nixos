@@ -18,7 +18,7 @@ This repository houses the strictly declarative, multi-architecture configuratio
 │   ├── nixos/             #   system-level: boot, disko, tailscale, desktop, gaming, ...
 │   └── home/              #   Home Manager: plasma, firefox, developer, terminal, ...
 ├── common/                # Shared service definitions
-│   └── services/          #   arion, caddy, frigate, mosquitto, z2m, homeassistant, ...
+│   └── services/          #   podman/quadlet, caddy, frigate, mosquitto, z2m, homeassistant, ...
 ├── hosts/                 # Host-specific hardware, layout, and overrides
 │   ├── pc-anders/         # Workstation (x86_64, bcachefs multi-tier, Plasma 6)
 │   └── server-home-1/     # Home server (x86_64, single-pool bcachefs, Caddy/MQTT/Frigate)
@@ -377,7 +377,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Rollback safety | boot counting on, `tries` within `configurationLimit`, health gate enabled, and the `Requires=`/`Before=` wiring that makes the gate actually block blessing |
 | Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
 | Graphical exclusion | a non-desktop host must not acquire a display manager |
-| Server boundaries | home-infra arion services never land on a desktop host; zigbee2mqtt implies a broker |
+| Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker |
 | Role consistency | `my.role = "desktop"` implies `my.desktop.enable` |
 | Removed options | `my.server.enable` / `my.user.media.enable` cannot silently return |
 | Lockfile integrity | `flake.lock` must be pure JSON with no conflict markers (see below) |

@@ -228,7 +228,7 @@
   # ---------------------------------------------------------------------------
   portabilityInvariants = hostName: cfg: [
     # `my.containers.user` must be null or name a real account. Checking mere
-    # existence is not enough: the arion module itself creates the entry via
+    # existence is not enough: the podman module itself creates the entry via
     # `users.extraUsers`, so `hasAttr` is true even for a name that no one
     # actually declares. `isNormalUser` distinguishes a genuine account from that
     # artifact.
@@ -239,7 +239,7 @@
           && cfg.users.users.${cfg.my.containers.user}.isNormalUser)
       ) ''
         my.containers.user is set to "${toString cfg.my.containers.user}" but no
-        interactive account with that name is declared on this host. The arion module
+        interactive account with that name is declared on this host. The podman module
         would create an empty group-membership stub rather than granting a real user
         container access. Declare the user, or set my.containers.user = null.
       '')
@@ -261,17 +261,19 @@
   # ---------------------------------------------------------------------------
   # Server-only services must never appear on a graphical workstation.
   # ---------------------------------------------------------------------------
-  serverOnlyArionServices = ["frigate" "homeassistant" "authelia" "ialarm2mqtt" "matterjs-server" "omada"];
+  serverOnlyContainers = ["frigate" "homeassistant" "authelia" "ialarm2mqtt" "matterjs-server" "omada"];
 
   serverInvariants = hostName: cfg: let
-    arionServices =
-      builtins.attrNames (cfg.virtualisation.arion.projects.home-infra.settings.services or {});
-    leaked = builtins.filter (s: builtins.elem s arionServices) serverOnlyArionServices;
+    # Containers now come from quadlet rather than arion. Read the same
+    # declaration surface the services write to, so this check keeps meaning
+    # what it did: which home-infra containers ended up on this host.
+    containerNames = builtins.attrNames (cfg.virtualisation.quadlet.containers or {});
+    leaked = builtins.filter (s: builtins.elem s serverOnlyContainers) containerNames;
   in [
     (assertTrue "no-home-infra-on-desktop-${hostName}" (
         cfg.my.desktop.enable -> leaked == []
       ) ''
-        Home-infra arion services leaked onto a desktop host: ${lib.concatStringsSep ", " leaked}.
+        Home-infra containers leaked onto a desktop host: ${lib.concatStringsSep ", " leaked}.
         These belong on the server (see server-home-1).
       '')
 

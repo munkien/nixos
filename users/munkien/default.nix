@@ -11,6 +11,18 @@
   services.jotta-cli.enable = true;
   programs.fish.enable = true;
 
+  my.user = {
+    developer.enable = true;
+    autostart = lib.mkIf config.my.desktop.enable [
+      "spotify"
+      "vscodium"
+      "discord"
+      "steam"
+      "lutris"
+      "heroic"
+    ];
+  };
+
   users.users.munkien = {
     isNormalUser = true;
     hashedPasswordFile = config.age.secrets.munkien_password_hashed.path;

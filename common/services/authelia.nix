@@ -81,26 +81,27 @@ in {
     mode = "0400";
   };
 
-  virtualisation.arion.projects.home-infra.settings.services.authelia.service = {
-    image = "authelia/authelia:latest";
-    container_name = "authelia";
+  virtualisation.quadlet.containers.authelia = {
+    containerConfig = {
+      image = "authelia/authelia:latest";
+      name = "authelia";
 
-    volumes = [
-      "/var/lib/authelia:/config"
-      "${autheliaConfig}:/config/configuration.yml:ro"
-      # Mount the immutable secret to a separate path to bypass the chown failure
-      "${config.age.secrets."authelia_users".path}:/secrets/users_database.yml:ro"
-      "/etc/localtime:/etc/localtime:ro"
-    ];
+      volumes = [
+        "/var/lib/authelia:/config"
+        "${autheliaConfig}:/config/configuration.yml:ro"
+        # Mount the immutable secret to a separate path to bypass the chown failure
+        "${config.age.secrets."authelia_users".path}:/secrets/users_database.yml:ro"
+        "/etc/localtime:/etc/localtime:ro"
+      ];
 
-    env_file = [
-      config.age.secrets."authelia_env".path
-    ];
+      environmentFiles = [
+        config.age.secrets."authelia_env".path
+      ];
 
-    ports = [
-      "9091:9091"
-    ];
-
-    restart = "always";
+      publishPorts = [
+        "9091:9091"
+      ];
+    };
+    serviceConfig.Restart = "always";
   };
 }

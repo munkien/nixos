@@ -1,28 +1,34 @@
 _: {
-  system.activationScripts.omadaDirs = ''
-    mkdir -p /var/lib/omada/{data,work,logs}
-  '';
+  systemd.tmpfiles.rules = [
+    "d /var/lib/omada/data 0755 root root -"
+    "d /var/lib/omada/work 0755 root root -"
+    "d /var/lib/omada/logs 0755 root root -"
+  ];
 
-  virtualisation.arion.projects.home-infra.settings.services.omada.service = {
-    image = "mbentley/omada-controller:6.2";
-    container_name = "omada-controller";
+  virtualisation.quadlet.containers.omada = {
+    containerConfig = {
+      image = "mbentley/omada-controller:6.2";
+      name = "omada-controller";
 
-    environment = {
-      TZ = "Europe/Copenhagen";
-      SHOW_SERVER_LOGS = "true";
-      SHOW_MONGODB_LOGS = "false";
+      environments = {
+        TZ = "Europe/Copenhagen";
+        SHOW_SERVER_LOGS = "true";
+        SHOW_MONGODB_LOGS = "false";
+      };
+
+      volumes = [
+        "/var/lib/omada/data:/opt/tplink/EAPController/data"
+        "/var/lib/omada/work:/opt/tplink/EAPController/work"
+        "/var/lib/omada/logs:/opt/tplink/EAPController/logs"
+        "/etc/localtime:/etc/localtime:ro"
+      ];
+
+      # Was arion's `network_mode = "host"`.
+      networks = ["host"];
+      # Was arion's `stop_grace_period = "60s"`.
+      stopTimeout = 60;
     };
-
-    volumes = [
-      "/var/lib/omada/data:/opt/tplink/EAPController/data"
-      "/var/lib/omada/work:/opt/tplink/EAPController/work"
-      "/var/lib/omada/logs:/opt/tplink/EAPController/logs"
-      "/etc/localtime:/etc/localtime:ro"
-    ];
-
-    network_mode = "host";
-    stop_grace_period = "60s";
-    restart = "always";
+    serviceConfig.Restart = "always";
   };
 
   # Exposure (firewall) is declared by the host via my.services.
