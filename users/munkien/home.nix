@@ -9,6 +9,10 @@
   programs = {
     home-manager.enable = true;
 
+    # Podman for Quadlet-Nix integration
+    podman.enable = true;
+    podman.autoPrune.enable = true;
+    
     # The package comes from the gtk2-free override in
     # modules/nixos/gaming.nix, forwarded through extraSpecialArgs in
     # modules/nixos/home-manager.nix. Home Manager's default (`pkgs.lutris`)
@@ -30,7 +34,15 @@
 
   imports = [
     (inputs.import-tree ../../modules/home)
+    (inputs.home-manager.flakeModules.home-manager)
   ];
+
+  # Quadlet-Nix user configuration
+  virtualisation.quadlet.users.munkien = {
+    description = "Munkien user container management";
+    containerConfig.Image = "nginx:latest";
+    extraPodmanArgs = [ "--cpus=2" "--memory=1G" ];
+  };
 
   services.ssh-agent.enable = true;
 

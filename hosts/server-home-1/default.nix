@@ -4,8 +4,11 @@
   ...
 }: {
   imports = [
-    ../../users/munkien
+    ../../users/munkien/home-manager
     ./filesystem.nix
+
+    # Quadlet-Nix module for Podman container management
+    ../../../modules/nixos/quadlet-nix.nix
 
     # Services
     ../../common/services/arion.nix
@@ -25,6 +28,11 @@
   ];
 
   system.stateVersion = "26.11";
+
+  # Enable Podman group for rootless containers
+  users.groups.podman = {
+    name = "podman";
+  };
 
   my = {
     role = "server";
@@ -102,6 +110,9 @@
   boot.kernelPackages = pkgs.linuxPackages_latest;
   age.rekey.hostPubkey = lib.strings.trim (builtins.readFile ./hostPubkey.pub);
 
+  # Enable Quadlet-Nix for Podman container management
+  virtualisation.quadlet.enable = true;
+
   # Sleep and hibernation
   systemd.targets = {
     sleep.enable = false;
@@ -109,5 +120,104 @@
     hibernate.enable = false;
     hybrid-sleep.enable = false;
   };
-  # networking.hostName is set by flake-parts/hosts.nix from the directory name.
-}
+
+  # Home Manager users with Quadlet-Nix integration
+  home-manager.users.munkien = { pkgs, config, ... }: {
+    programs.home-manager.enable = true;
+
+    services.podman = {
+      enable = true;
+      autoPrune.enable = true;
+      networks.default.settings.dns_enabled = true;
+    };
+
+    # Quadlet user configuration for munkien
+    virtualisation.quadlet.users.munkien = {
+      description = "Munkien user quadlet configuration";
+      containerConfig.Image = "nginx:latest";
+      extraPodmanArgs = [ "--cpus=2" "--memory=1G" ];
+    };
+
+    # Example: Web server container managed by Quadlet
+    services.podman.containers.web = {
+      image = "nginx:latest";
+      autoStart = true;
+    };
+
+    # Example: Database container with persistence
+    services.podman.containers.database = {
+      image = "postgres:16";
+      autoStart = true;
+    };
+
+    # Example: Frigate container for homelab
+    services.podman.containers.frigate = {
+      image = "frigate/frigate:latest";
+      autoStart = true;
+    };
+
+    # Example: Home Assistant container
+    services.podman.containers.homeassistant = {
+      image = "homeassistant/home-assistant:latest";
+      autoStart = true;
+    };
+
+    # Example: Mosquitto MQTT broker
+    services.podman.containers.mosquitto = {
+      image = "mosquitto/mosquitto:latest";
+      autoStart = true;
+    };
+
+    # Example: Zigbee2MQTT container
+    services.podman.containers.zigbee2mqtt = {
+      image = "deviant-daniel/zigbee2mqtt:latest";
+      autoStart = true;
+    };
+
+    # Example: Authelia reverse proxy
+    services.podman.containers.authelia = {
+      image = "authelia/authelia:latest";
+      autoStart = true;
+    };
+
+    # Example: Home Assistant Supervisor
+    services.podman.containers.homeassistant-supervisor = {
+      image = "ghcr.io/home-assistant/supervisor:latest";
+      autoStart = true;
+    };
+
+    # Example: Caddy reverse proxy
+    services.podman.containers.caddy = {
+      image = "caddy/caddy:latest";
+      autoStart = true;
+    };
+
+    # Example: Matter.js Server
+    services.podman.containers.matterjs-server = {
+      image = "matter-server/matter-server:latest";
+      autoStart = true;
+    };
+
+    # Example: Gatus health monitor
+    services.podman.containers.gatus = {
+      image = "gatus/gatus:latest";
+      autoStart = true;
+    };
+
+    # Example: Glances system monitor
+    services.podman.containers.glances = {
+      image = "glances/glances:latest";
+      autoStart = true;
+    };
+
+    # Example: Arion container
+    services.podman.containers.arion = {
+      image = "nginx:latest";
+      autoStart = true;
+    };
+
+    # Home Manager state version
+    home.stateVersion = "26.11";
+  };
+
+  hardware = {
