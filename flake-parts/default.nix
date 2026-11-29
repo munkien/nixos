@@ -28,7 +28,10 @@ in {
   # 1. Explicitly define all inputs
   flake-file.inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts = {
+      url = "github:hercules-ci/flake-parts";
+      inputs.nixpkgs-lib.follows = "nixpkgs";
+    };
     flake-file.url = "github:vic/flake-file";
 
     # Declared explicitly because flake-file generates flake.nix from this set.
@@ -40,22 +43,64 @@ in {
       url = "github:fzakaria/nix-auto-follow";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixos-hardware.url = "github:NixOS/nixos-hardware/master";
+    nixos-hardware = {
+      url = "github:NixOS/nixos-hardware/master";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     preservation.url = "github:WilliButz/preservation";
-    disko.url = "github:nix-community/disko";
-    agenix.url = "github:ryantm/agenix";
-    agenix-rekey.url = "github:oddlama/agenix-rekey";
-    agenix-shell.url = "github:aciceri/agenix-shell";
-    home-manager.url = "github:nix-community/home-manager/master";
-    plasma-manager.url = "github:nix-community/plasma-manager";
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    agenix = {
+      url = "github:ryantm/agenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    agenix-rekey = {
+      url = "github:oddlama/agenix-rekey";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    agenix-shell = {
+      url = "github:aciceri/agenix-shell";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # agenix-shell pulls its own flake-parts, which brings a second
+      # nixpkgs-lib. Following ours removes the duplicate node entirely.
+      inputs.flake-parts.follows = "flake-parts";
+    };
+    home-manager = {
+      url = "github:nix-community/home-manager/master";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    plasma-manager = {
+      url = "github:nix-community/plasma-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nix-flatpak.url = "github:gmodena/nix-flatpak";
-    antigravity-nix.url = "github:jacopone/antigravity-nix";
-    nixvim.url = "github:nix-community/nixvim";
-    nix-index-database.url = "github:nix-community/nix-index-database";
-    git-hooks.url = "github:cachix/git-hooks.nix";
-    arion.url = "github:hercules-ci/arion";
+    antigravity-nix = {
+      url = "github:jacopone/antigravity-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    nixvim = {
+      url = "github:nix-community/nixvim";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    arion = {
+      url = "github:hercules-ci/arion";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     import-tree.url = "github:denful/import-tree";
-    comin.url = "github:nlewo/comin";
+    comin = {
+      url = "github:nlewo/comin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     # Follows the flake's own nixpkgs instead of pinning a second copy.
     claude-desktop = {
       url = "github:k3d3/claude-desktop-linux-flake";
