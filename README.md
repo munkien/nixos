@@ -435,11 +435,30 @@ points several inputs at their own byte-identical copies of `nixpkgs` /
 **If it fails again**, fix it with flake-file's own pruner rather than by hand:
 
 ```bash
-nix-auto-follow flake.lock pruned.lock && mv pruned.lock flake.lock
+# --in-place (-i) rewrites the lockfile directly.
+nix run github:fzakaria/nix-auto-follow -- --in-place flake.lock
+
+# Equivalent, via stdin/stdout.
+nix run github:fzakaria/nix-auto-follow -- - < flake.lock > pruned.lock && mv pruned.lock flake.lock
+
+# Explain what is unpinned without changing anything; exits 1 when pruning is needed.
+nix run github:fzakaria/nix-auto-follow -- --check flake.lock
 ```
+
+The CLI takes a single optional `filename` plus `--in-place`, `--check` and
+`--ignore`; it has no two-positional `INPUT OUTPUT` form. Earlier revisions of
+this README documented `nix-auto-follow flake.lock pruned.lock`, which the
+current release rejects with `unrecognized arguments: pruned.lock`.
+
+**Commit the result.** An uncommitted `flake.lock` edit is not stable: nix
+rewrites the lockfile during evaluation, silently reverting the change, and
+`check-flake-file` then keeps failing against the stale value. This is easy to
+misdiagnose as a broken pruner. Land the pruned lock in a commit, then re-run
+the check.
 
 Note that `nix run .#write-flake` does **not** persist this: `prune-lock` runs
 inside a build sandbox and cannot write back to the source tree, so it reports
-success while leaving `flake.lock` unchanged. The flattening is safe — the
-collapse only repoints references between nodes with identical `narHash` and
-`lastModified`, so no versions change.
+success while leaving `flake.lock` unchanged. It also bumps unrelated inputs as
+a side effect, so commit the pruning separately if you do not want those.
+The flattening is safe — the collapse only repoints references between nodes
+with identical `narHash` and `lastModified`, so no versions change.
