@@ -1,163 +1,75 @@
 {inputs, ...}: let
-  # `flakeExposed` includes platforms that cannot evaluate this flake's checks
-  # at all, for two independent reasons:
+  # Every host is a directory under hosts/ containing a default.nix.
   #
-  #   1. `check-flake-file` shells out to flake-file (Haskell), so nixpkgs must
-  #      be able to bootstrap GHC there.
-  #   2. `flake-file`'s prune-lock module depends on `nix-auto-follow`, which is
-  #      only published for x86_64-linux, aarch64-linux and aarch64-darwin.
-  #
-  # Either one makes `nix flake check --all-systems` fail — a red gate for a
-  # reason nobody can act on, which stops it being a gate. Pruning `systems`
-  # removes those checks rather than leaving them permanently red.
-  #
-  # Verified: x86_64-linux, aarch64-linux and aarch64-darwin build
-  # `check-flake-file`; i686-linux has GHC but no `nix-auto-follow`
-  # (`attribute 'i686-linux' missing` at prune-lock/nix-auto-follow.nix:13), and
-  # riscv64-linux is the same. Re-check when nixpkgs or nix-auto-follow gain
-  # platforms — this list is the only record of why each is absent.
-  unsupportedChecks = [
-    "armv6l-linux"
-    "armv7l-linux"
-    "i686-linux"
-    "powerpc64le-linux"
-    "riscv64-linux"
-    "x86_64-freebsd"
-  ];
-in {
-  # 1. Explicitly define all inputs
-  flake-file.inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    flake-parts = {
-      url = "github:hercules-ci/flake-parts";
-      inputs.nixpkgs-lib.follows = "nixpkgs";
-    };
-    flake-file.url = "github:vic/flake-file";
+  # This module used to hold a separate table listing each host's system and
+  # tags. That table disagreed with the host files themselves: a host's
+  # `my.desktop.enable` and its entry in the table described the same fact in
+  # two places, and `tags` was read by nothing. The inventory now comes from the
+  # filesystem, and the only fact a host must state twice is its hostname,
+  # which nixpkgs needs before the configuration can be evaluated.
+  hasDefault = name: builtins.pathExists (../hosts + "/${name}/default.nix");
 
-    # Declared explicitly because flake-file generates flake.nix from this set.
-    # Previously this input existed only as a side effect of importing
-    # flakeModules.nix-auto-follow; dropping that module (see the imports block
-    # below) would otherwise delete the input from flake.nix. prune-lock needs
-    # the input even though the module is gone.
-    nix-auto-follow = {
-      url = "github:fzakaria/nix-auto-follow";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nixos-hardware = {
-      url = "github:NixOS/nixos-hardware/master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    preservation.url = "github:WilliButz/preservation";
-    disko = {
-      url = "github:nix-community/disko";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    agenix = {
-      url = "github:ryantm/agenix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    agenix-rekey = {
-      url = "github:oddlama/agenix-rekey";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    agenix-shell = {
-      url = "github:aciceri/agenix-shell";
-      inputs = {
-        flake-parts.follows = "flake-parts";
-        nixpkgs.follows = "nixpkgs";
-      };
-    };
-    home-manager = {
-      url = "github:nix-community/home-manager/master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    plasma-manager = {
-      url = "github:nix-community/plasma-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nix-flatpak.url = "github:gmodena/nix-flatpak";
-    antigravity-nix = {
-      url = "github:jacopone/antigravity-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nixvim = {
-      url = "github:nix-community/nixvim";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nix-index-database = {
-      url = "github:nix-community/nix-index-database";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    git-hooks = {
-      url = "github:cachix/git-hooks.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    arion = {
-      url = "github:hercules-ci/arion";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    import-tree.url = "github:denful/import-tree";
-    comin = {
-      url = "github:nlewo/comin";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    # Follows the flake's own nixpkgs instead of pinning a second copy.
-    claude-desktop = {
-      url = "github:k3d3/claude-desktop-linux-flake";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    # nixi: an AI agent for managing NixOS systems (TUI + web UI, bring your own
-    # LLM). Upstream lives on Codeberg, not GitHub. Only `packages.<system>.default`
-    # is exposed as a plain CLI; it also ships a `nixosModules.default` web-daemon
-    # service, which is deliberately not used here — pc-anders takes the binary.
-    # `inputs.nixpkgs.follows` keeps it on the fleet's nixpkgs instead of adding a
-    # second one, matching the claude-desktop entry above.
-    nixi = {
-      url = "git+https://codeberg.org/ewrogers/nixi";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    quadlet-nix = {
-      url = "github:mirkolenz/quadlet-nix/v1";
-    };
+  names = builtins.filter hasDefault (builtins.attrNames (builtins.readDir ../hosts));
+
+  # Hosts are discovered, but their platform has to be stated once, because
+  # nixpkgs needs a platform before a host's configuration can be evaluated.
+  # This is the one entry that must be added when introducing a host; everything
+  # else about the host lives in its own directory.
+  platforms = {
+    pc-anders = "x86_64-linux";
+    server-home-1 = "x86_64-linux";
   };
 
-  # Strip only the platforms that cannot run the flake-file check; the rest keep
-  # their full check suite.
-  systems = builtins.filter (s: !(builtins.elem s unsupportedChecks)) inputs.nixpkgs.lib.systems.flakeExposed;
+  # Claude Desktop (the Electron Linux build of the official app).
+  #
+  # Upstream k3d3/claude-desktop-linux-flake is pinned to nixpkgs-unstable and
+  # calls `nodePackages.asar`, which current nixpkgs removed:
+  #   error: nodePackages has been removed. Many packages are now available at
+  #   the top level (e.g. `pkgs.package-name`).
+  # Pinning a second nixpkgs just for this package would drag another Electron
+  # and glibc into the fleet, so the derivation is re-called against this repo's
+  # pkgs with the one broken argument replaced. Upstream's `claude-desktop.nix`
+  # takes exactly the arguments listed below; re-read it when bumping the input.
+  #
+  # The result is the plain `claude-desktop` package — the app does not need an
+  # FHS root to run, so upstream's `-with-fhs` variant is not used.
+  mkClaudeDesktop = pkgs: let
+    upstream = inputs.claude-desktop.packages.${pkgs.system};
+  in
+    pkgs.callPackage "${inputs.claude-desktop}/pkgs/claude-desktop.nix" {
+      inherit (upstream) patchy-cnb;
+      inherit (pkgs) p7zip icoutils makeDesktopItem makeWrapper imagemagick perl;
+      nodePackages.asar = pkgs.asar;
+    };
 
-  imports = [
-    inputs.flake-file.flakeModules.default
-
-    # NOT flakeModules.nix-auto-follow. That module rewrites flake.lock as a
-    # side effect of *evaluating* the flake, and it writes the opposite of what
-    # check-flake-file's prune-lock wants: the module normalises
-    # flake-parts_2.nixpkgs-lib back to "nixpkgs-lib", while prune-lock (and
-    # therefore the check) requires the deduplicated "nixpkgs-lib_2".
-    #
-    # The two can never agree, so any lockfile satisfying the check is rewritten
-    # on the next evaluation. Against a normal worktree that looks like a
-    # perpetual dirty lock; against a read-only clone it is fatal:
-    #
-    #   error: cannot write modified lock file of flake
-    #   'git+file:///var/lib/comin/repository?rev=...' (use --no-write-lock-file to ignore)
-    #
-    # which is exactly how comin's bare clone failed to deploy. Dropping the
-    # module removes the write; check-flake-file still enforces flattening, so
-    # no coverage is lost — it is verified by
-    # `nix run github:fzakaria/nix-auto-follow -- --check flake.lock` instead
-    # (documented in the README).
-    #
-    # The `nix-auto-follow` *input* stays: prune-lock depends on it.
-    inputs.agenix-rekey.flakeModule
-    inputs.agenix-shell.flakeModules.default
-    inputs.home-manager.flakeModules.home-manager
-
-    # The modular handoffs
-    ./hosts.nix
-    ./shell.nix
-    ./tests.nix
-
-    # Quadlet-Nix module
-    inputs.quadlet-nix.flakeModules.default
-  ];
+  mkHost = name:
+    inputs.nixpkgs.lib.nixosSystem {
+      system = platforms.${name};
+      specialArgs = {inherit inputs;};
+      modules = [
+        ../hosts/${name}
+        {networking.hostName = name;}
+        (inputs.import-tree ../modules/nixos)
+        # `_module.args` rather than `specialArgs` so the package is evaluated
+        # from the host's own `pkgs`, which is the only way the unfree
+        # `claude-desktop` inherits the final configuration's settings. Only
+        # hosts that ask for it (my.claudeDesktop.enable) ever force it.
+        # `pkgs.appendOverlays` keeps the configuration's settings — importing
+        # `inputs.nixpkgs` directly would lose allowUnfree and the fleet
+        # overlays, which is what the other flakes in this repo get wrong.
+        ({pkgs, ...}: {_module.args.claudeDesktop = mkClaudeDesktop pkgs;})
+      ];
+    };
+in {
+  # A host directory with no platform entry would be silently skipped, which is
+  # worse than a broken build: the host would simply cease to exist. Fail loudly.
+  flake.nixosConfigurations = assert inputs.nixpkgs.lib.assertMsg (names == builtins.attrNames platforms)
+  "hosts/ and the platforms table disagree: ${toString names} vs ${toString (builtins.attrNames platforms)}";
+    builtins.listToAttrs (
+      map (name: {
+        inherit name;
+        value = mkHost name;
+      })
+      names
+    );
 }

@@ -70,8 +70,7 @@
       url = "github:NixOS/nixos-hardware/master";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-24.11";
-    quadlet-nix.url = "github:mirkolenz/quadlet-nix/v1";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     nixvim = {
       url = "github:nix-community/nixvim";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -81,5 +80,6 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     preservation.url = "github:WilliButz/preservation";
+    quadlet-nix.url = "github:SEIAROTg/quadlet-nix";
   };
 }

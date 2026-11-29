@@ -33,6 +33,7 @@ in {
       inputs.nixpkgs-lib.follows = "nixpkgs";
     };
     flake-file.url = "github:vic/flake-file";
+    quadlet-nix.url = "github:SEIAROTg/quadlet-nix";
 
     # Declared explicitly because flake-file generates flake.nix from this set.
     # Previously this input existed only as a side effect of importing
