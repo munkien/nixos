@@ -18,6 +18,7 @@
 
     # Services
     ../../common/services/podman.nix
+    ../../common/services/quadlet-boot-order.nix
     ../../common/services/quadlet-networks.nix
     ../../common/services/caddy.nix
     ../../common/services/fail2ban.nix
