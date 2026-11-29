@@ -8,11 +8,66 @@
     inputs.comin.nixosModules.comin
   ];
 
+  # comin keeps its entire state — the bare clone of this repo, store.json,
+  # gcroots — under /var/lib/comin. That path is HARDCODED upstream
+  # (`state_dir = "/var/lib/comin"` in comin's nix/comin-config.nix) and is not
+  # exposed as an option, so it cannot simply be pointed at /persist.
+  #
+  # The root filesystem here is tmpfs, so everything under /var/lib/comin is
+  # discarded on every boot. The visible symptom was not an obvious one: comin
+  # still ran and still advanced refs/remotes/origin/main, but the objects it
+  # pointed at were gone, leaving
+  #
+  #   fatal: missing object <sha> for refs/remotes/origin/main
+  #
+  # after which every fetch failed. No host had deployed since the state was
+  # last intact, and because comin's failure is silent there was nothing in the
+  # journal to notice. (It logs to /var/lib/comin, which is itself wiped.)
+  #
+  # The fix is to bind-mount the real directory from /persist. The earlier
+  # version of this module preserved "/persist/comin", which was a path comin
+  # never used — so the rule matched an empty directory while the state it was
+  # meant to protect lived somewhere else entirely.
+  #
+  # preserveAt is still what creates the directory on first boot; the
+  # tmpfiles rule only guarantees it exists before the mount below.
   preservation = {
     preserveAt."/persist" = {
       directories = [
-        "/persist/comin"
+        "/persist/var/lib/comin"
       ];
+    };
+  };
+
+  systemd = {
+    tmpfiles.rules = [
+      "d /persist/var/lib/comin 0700 root root -"
+    ];
+
+    # BindPaths is a mount namespace entry, so this survives a read-only or
+    # tmpfs root: the unit sees /var/lib/comin as a persistent directory
+    # without anything else on the system having to know about it.
+    services.comin.serviceConfig.BindPaths = ["/persist/var/lib/comin:/var/lib/comin"];
+
+    # comin clones this repo over HTTPS. The repo is public, so no credentials
+    # are needed for read access — but git still runs its authentication flow
+    # when it cannot find stored credentials, and with no terminal attached it
+    # falls back to reading /dev/console. On a headless host that blocks the
+    # boot until someone presses Enter, which is how this was first noticed.
+    #
+    # It interacts badly with the health gate: `fleet-health-check` requires
+    # comin.service to be active, so a comin blocked on a prompt keeps the gate
+    # from passing, boot-complete.target is never reached, and the generation is
+    # never blessed — the boot counter keeps running down.
+    #
+    # GIT_TERMINAL_PROMPT=0 makes git fail immediately rather than prompt, and
+    # GIT_ASKPASS=/bin/true answers any prompt that still reaches it with an
+    # empty string. A credentials problem then becomes a recoverable comin
+    # failure (Restart = "always" retries) instead of a boot that waits for a
+    # keypress.
+    services.comin.environment = {
+      GIT_TERMINAL_PROMPT = "0";
+      GIT_ASKPASS = "/bin/true";
     };
   };
 
@@ -29,25 +84,5 @@
         branches.main.name = "main";
       }
     ];
-  };
-
-  # comin clones this repo over HTTPS. The repo is public, so no credentials are
-  # needed for read access — but git still runs its authentication flow when it
-  # cannot find stored credentials, and with no terminal attached it falls back
-  # to reading /dev/console. On a headless host that blocks the boot until
-  # someone presses Enter, which is how this was first noticed.
-  #
-  # It interacts badly with the health gate: `fleet-health-check` requires
-  # comin.service to be active, so a comin blocked on a prompt keeps the gate
-  # from passing, boot-complete.target is never reached, and the generation is
-  # never blessed — the boot counter keeps running down.
-  #
-  # GIT_TERMINAL_PROMPT=0 makes git fail immediately rather than prompt, and
-  # GIT_ASKPASS=/bin/true answers any prompt that still reaches it with an empty
-  # string. A credentials problem then becomes a recoverable comin failure
-  # (Restart = "always" retries) instead of a boot that waits for a keypress.
-  systemd.services.comin.environment = {
-    GIT_TERMINAL_PROMPT = "0";
-    GIT_ASKPASS = "/bin/true";
   };
 }
