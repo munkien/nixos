@@ -380,6 +380,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Server boundaries | home-infra arion services never land on a desktop host; zigbee2mqtt implies a broker |
 | Role consistency | `my.role = "desktop"` implies `my.desktop.enable` |
 | Removed options | `my.server.enable` / `my.user.media.enable` cannot silently return |
+| Lockfile integrity | `flake.lock` must be pure JSON with no conflict markers (see below) |
 
 Which groups apply is decided by `my.role`. Everything above is fleet-wide
 except the desktop relationships, which only run on hosts declaring
@@ -394,6 +395,28 @@ ephemeral; mutable users would write account and password changes to a filesyste
 that disappears on reboot, potentially leaving a host unloggable. All accounts are
 declared in Nix and use `hashedPasswordFile` (agenix). This is enforced by the
 `stateless-root-requires-immutable-users` assertion.
+
+#### Lockfile integrity
+
+A `flake.lock` carrying git conflict markers is not a cosmetic problem: every
+flake operation parses that file, so a corrupt lock stops evaluation on *every*
+host at once. Commit `b036a9c` landed exactly that, and the resulting error
+(`Could not parse flake.lock: syntax error while parsing object key`) looks like
+a locksmithing bug rather than a merge accident, which is why it went unnoticed
+until a `git pull` landed it.
+
+It is guarded in two places, because one alone is not enough:
+
+- `fleet-assertions-flake-lock-parses` reads the raw lockfile in
+  `flake-parts/tests.nix` and fails on conflict markers or invalid JSON.
+- The `validate-lockfile` pre-commit hook (`lib/check-lockfile.py`) runs on the
+  raw file before it is committed.
+
+Both are needed because **Nix must parse `flake.lock` before it can evaluate any
+check**. With a corrupt lock, `nix flake check` dies with the very parse error the
+assertion is meant to report, so the Nix-level check can never run. The hook is
+therefore the only guard that fires before the lock is loaded — and the assertion
+is what protects against a lock that was already committed.
 
 #### Why not VM tests?
 

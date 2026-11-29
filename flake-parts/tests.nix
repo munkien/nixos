@@ -445,6 +445,54 @@
       '')
     ];
 
+    # A committed lockfile must be pure JSON. This is not paranoia: commit
+    # b036a9c landed an unresolved conflict block in flake.lock, and because the
+    # file is read by *every* flake operation, the whole fleet stopped
+    # evaluating — `nh os switch` died with "Could not parse flake.lock: syntax
+    # error while parsing object key ... last read: '<U+000A><'", which reads
+    # like a locksmithing bug rather than a merge accident. Nothing caught it:
+    # the suite reads the *parsed* lock through `inputs`, so the conflict block
+    # had already been discarded by the time these checks ran, and every
+    # assertion passed against a lockfile no host could load.
+    #
+    # Deliberately reading the raw file. `builtins.readFile` + `builtins.fromJSON`
+    # is the exact pair that failed, so a parse failure here is a hard evaluation
+    # error in this check (not a thrown assertion), which is the desired outcome:
+    # `nix flake check` goes red and names the file. The conflict markers are
+    # additionally asserted explicitly so the report says *why*, not just that
+    # the JSON was malformed.
+    "fleet-assertions-flake-lock-parses" = let
+      rawLock = builtins.readFile ../flake.lock;
+
+      # `builtins.fromJSON` on a lockfile carrying markers throws before any
+      # assertion can report. Parse defensively so the diagnostic survives:
+      # strip the marker lines, then parse the remainder. If the stripped text
+      # parses, the only problem was the markers, and the assertion can say so.
+      markerLines = ["<<<<<<<" "=======" ">>>>>>>" "|||||||"];
+      lines = lib.splitString "\n" rawLock;
+      hasMarker = line: lib.any (m: lib.hasPrefix m line) markerLines;
+      presentMarkers = lib.filter hasMarker lines;
+      strippedParses = let
+        result = builtins.tryEval (builtins.fromJSON (lib.concatStringsSep "\n" (lib.filter (l: !hasMarker l) lines)));
+      in
+        result.success;
+    in
+      mkAssertionCheck pkgs "flake-lock-parses" [
+        (assertTrue "flake-lock-has-no-conflict-markers" (presentMarkers == []) ''
+          flake.lock contains unresolved git conflict marker(s):
+          ${lib.concatMapStringsSep "\n" (l: "    ${l}") presentMarkers}
+
+          The lockfile is read by every flake operation, so this breaks
+          evaluation on every host at once, not just the one being switched.
+          Resolve the conflict (or regenerate with `nix flake lock`) and commit
+          the result. Do not commit a merge of flake.lock unresolved.
+        '')
+        (assertTrue "flake-lock-is-valid-json" strippedParses ''
+          flake.lock is not valid JSON even after ignoring conflict markers.
+          Regenerate it with `nix flake lock` and commit the result.
+        '')
+      ];
+
     # User-scoped options live in the Home Manager config, not the NixOS one.
     # Skipped when no host declares a Home Manager user; in that case there is
     # nothing to assert against and asserting on null would fail spuriously.
