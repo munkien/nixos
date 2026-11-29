@@ -3,11 +3,20 @@
   lib,
   inputs,
   osConfig,
+  lutris,
   ...
 }: {
   programs = {
     home-manager.enable = true;
-    lutris.enable = osConfig.my.gaming.enable;
+
+    # The package comes from the gtk2-free override in
+    # modules/nixos/gaming.nix, forwarded through extraSpecialArgs in
+    # modules/nixos/home-manager.nix. Home Manager's default (`pkgs.lutris`)
+    # does not evaluate.
+    lutris = lib.mkIf osConfig.my.gaming.enable {
+      enable = true;
+      package = lutris;
+    };
   };
   home = {
     username = "munkien";
