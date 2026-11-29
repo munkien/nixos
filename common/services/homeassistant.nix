@@ -1,6 +1,6 @@
 _: {
   virtualisation.arion.projects.home-infra.settings.services.homeassistant.service = {
-    image = "ghcr.io/home-assistant/home-assistant:2026.8.1";
+    image = "ghcr.io/home-assistant/home-assistant:stable";
     container_name = "homeassistant";
 
     environment = {
@@ -17,6 +17,4 @@ _: {
     privileged = true;
     restart = "always";
   };
-
-  # Exposure (vhost + firewall) is declared by the host via my.services.
 }

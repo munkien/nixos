@@ -160,6 +160,10 @@
       qemu
       virt-manager
 
+      # AI
+      claude-code
+      google-chrome
+
       # Gaming
       heroic
       satisfactorymodmanager
