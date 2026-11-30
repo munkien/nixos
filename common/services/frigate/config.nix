@@ -44,10 +44,20 @@ in {
     # NOTE: `go2rtc:` is an untyped pass-through in frigate's config model
     # (RestreamConfig, `extra="allow"`), so frigate's EnvString substitution --
     # which only applies to `ffmpeg.inputs[].path` -- does NOT process these.
-    # The single-brace placeholders below are therefore expanded by go2rtc
-    # itself, not frigate. Verified empirically by checking that
-    # /api/streams returns a populated stream with credentials resolved.
-    go2rtc.streams.attic1 = secret "FRIGATE_ATTIC1_PATH";
+    # The single-brace placeholders are expanded by go2rtc itself. Verified:
+    # /dev/shm/go2rtc.yaml shows the resolved URL, and /api reports
+    # rtsp.listen :8554.
+    #
+    # The URL MUST stay quoted. Frigate writes this block in YAML *flow* style,
+    # and attic1's URL contains &, ? and = -- flow-syntax metacharacters. Left
+    # raw, go2rtc rejects the whole config:
+    #
+    #   WRN error="yaml: did not find expected ',' or '}'"
+    #
+    # and silently falls back to defaults, so no stream is served over
+    # rtsp://127.0.0.1:8554/attic1. Reproduced and confirmed fixed by running
+    # go2rtc against the generated file with and without the quotes.
+    go2rtc.streams.attic1 = "\"${secret "FRIGATE_ATTIC1_PATH"}\"";
 
     detect.enabled = true;
     snapshots.enabled = true;
