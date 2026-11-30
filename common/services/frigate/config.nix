@@ -112,7 +112,31 @@ in {
             roles = ["record" "detect"];
           }
         ];
-        objects.track = ["bird" "cat" "mouse"];
+        objects = {
+          # `mouse` is the only rodent class COCO has; there is no `rat`.
+          # A rat in this attic has been observed classified as `cat`, which is
+          # the usual COCO failure on a small warm blob at distance -- it has no
+          # close rodent class at that scale, so the detector picks the nearest
+          # shape. Both are tracked, because catching it as `cat` is still an
+          # event; the label is just wrong.
+          track = ["bird" "cat" "mouse"];
+
+          filters = {
+            # Defaults are threshold 0.7 / min_score 0.5. A rat or mouse fills
+            # very few pixels at attic distance and inference rarely clears 50%
+            # on it, so detections were discarded before tracking -- this camera
+            # has produced no events at all. Lowered so small objects survive;
+            # raised area floors are left alone (min_area already defaults to 0).
+            cat = {
+              threshold = 0.5;
+              min_score = 0.3;
+            };
+            mouse = {
+              threshold = 0.45;
+              min_score = 0.25;
+            };
+          };
+        };
       };
     };
   };
