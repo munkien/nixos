@@ -37,6 +37,18 @@ in {
 
     ffmpeg.hwaccel_args = "preset-vaapi";
 
+    # Restreamed via go2rtc. Declaring streams here is what makes a live view
+    # available over WebRTC (sub-second) instead of the HLS fallback that HA
+    # uses when no restream exists.
+    #
+    # NOTE: `go2rtc:` is an untyped pass-through in frigate's config model
+    # (RestreamConfig, `extra="allow"`), so frigate's EnvString substitution --
+    # which only applies to `ffmpeg.inputs[].path` -- does NOT process these.
+    # The single-brace placeholders below are therefore expanded by go2rtc
+    # itself, not frigate. Verified empirically by checking that
+    # /api/streams returns a populated stream with credentials resolved.
+    go2rtc.streams.driveway = drivewayUrl;
+
     detect.enabled = true;
     snapshots.enabled = true;
 
