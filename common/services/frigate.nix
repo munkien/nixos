@@ -24,10 +24,30 @@ in {
     mode = "0400";
   };
 
+  # Frigate keeps its database and its own state under /var/lib/frigate, which
+  # on this host is a plain directory on a tmpfs `/` -- see
+  # hosts/server-home-1/filesystem.nix. Without preservation the driver
+  # database and the pending-capture tree are rebuilt from scratch on every
+  # reboot.
+  #
+  # Scope is `config` and `storage` only, not the parent:
+  #
+  #   - `shm` is deliberately a tmpfs (systemd.mounts below). Preserving the
+  #     parent would bind /persist over the tmpfs and defeat that.
+  #   - `/media/frigate`, where the recordings actually live, is already on the
+  #     bcachefs `/media` bind and needs nothing here.
+  #
+  # Recordings still in `storage` before they are moved to /media are the
+  # expensive thing to lose, and they were being lost until now.
+  preservation.preserveAt."/persist" = {
+    directories = [
+      "/var/lib/frigate/config"
+      "/var/lib/frigate/storage"
+    ];
+  };
+
   systemd.tmpfiles.rules = [
     "d /var/lib/frigate/shm 1777 root root -"
-    "d /var/lib/frigate/config 0755 root root -"
-    "d /var/lib/frigate/storage 0755 root root -"
     # Remove the config the retired activation script used to copy here. Left in
     # place it would sit underneath the bind mount and drift silently.
     "r /var/lib/frigate/config/config.yml"
