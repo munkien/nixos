@@ -42,9 +42,24 @@ in {
 
     record = {
       enabled = true;
-      continuous.days = 3;
+
+      # Frigate keeps a recording if ANY retain rule matches, so a low
+      # continuous window plus longer alert retention is additive rather than
+      # exclusive.
+      #
+      # Continuous is the expensive part: three cameras at 1080p/5fps produce
+      # roughly 19 GB/day (~485 GB over five months, measured on /media). Two
+      # days is enough to catch "what happened last night" without carrying a
+      # month of unwatched footage.
+      continuous.days = 2;
+
       alerts.retain = {
-        days = 14;
+        # 365, not 730. At the observed rate a full two years of alerts does not
+        # fit: /persist media has ~649 GB free, and 730 days of motion-gated
+        # alerts would likely exhaust it, at which point frigate stops recording
+        # entirely. 365 is a deliberate ceiling to revisit once a week of real
+        # growth has been measured.
+        days = 365;
         mode = "motion";
       };
       detections.retain = {
