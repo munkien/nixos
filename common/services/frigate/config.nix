@@ -41,17 +41,13 @@ in {
     # available over WebRTC (sub-second) instead of the HLS fallback that HA
     # uses when no restream exists.
     #
-    # `go2rtc:` is an untyped pass-through in frigate's config model
+    # NOTE: `go2rtc:` is an untyped pass-through in frigate's config model
     # (RestreamConfig, `extra="allow"`), so frigate's EnvString substitution --
     # which only applies to `ffmpeg.inputs[].path` -- does NOT process these.
-    # The single-brace placeholders are expanded by go2rtc itself. Verified:
-    # /dev/shm/go2rtc.yaml shows the resolved URL, and /api reports
-    # rtsp.listen :8554.
-    go2rtc.streams = {
-      driveway = drivewayUrl;
-      garage = secret "FRIGATE_GARAGE_PATH";
-      attic1 = secret "FRIGATE_ATTIC1_PATH";
-    };
+    # The single-brace placeholders below are therefore expanded by go2rtc
+    # itself, not frigate. Verified empirically by checking that
+    # /api/streams returns a populated stream with credentials resolved.
+    go2rtc.streams.attic1 = secret "FRIGATE_ATTIC1_PATH";
 
     detect.enabled = true;
     snapshots.enabled = true;
@@ -88,10 +84,7 @@ in {
       driveway = camera {
         ffmpeg.inputs = [
           {
-            # Consume the go2rtc restream rather than the camera directly, so
-            # the camera is opened once and fanned out to record, detect and
-            # live view. One upstream connection per camera instead of three.
-            path = "rtsp://127.0.0.1:8554/driveway";
+            path = drivewayUrl;
             roles = ["record" "detect"];
           }
         ];
@@ -106,7 +99,7 @@ in {
       garage = camera {
         ffmpeg.inputs = [
           {
-            path = "rtsp://127.0.0.1:8554/garage";
+            path = secret "FRIGATE_GARAGE_PATH";
             roles = ["record" "detect"];
           }
         ];
@@ -115,7 +108,7 @@ in {
       attic1 = camera {
         ffmpeg.inputs = [
           {
-            path = "rtsp://127.0.0.1:8554/attic1";
+            path = secret "FRIGATE_ATTIC1_PATH";
             roles = ["record" "detect"];
           }
         ];
