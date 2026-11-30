@@ -4,6 +4,15 @@ _: {
       image = "ghcr.io/home-assistant/home-assistant:stable";
       name = "homeassistant";
 
+      # `:stable` is a floating tag. Without OptIn, `podman auto-update` (the
+      # timer is enabled in common/services/podman.nix) skips this container
+      # entirely, so the tag silently drifts while the local image goes stale.
+      # That is how this host ended up running a 4-month-old HA against
+      # .storage written by a newer one, which crash-looped on startup with
+      # UnsupportedStorageVersionError. OptIn makes the daily timer pull and
+      # restart when the tag moves.
+      autoUpdate = "registry";
+
       environments.TZ = "Europe/Copenhagen";
 
       volumes = [

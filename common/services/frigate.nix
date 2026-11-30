@@ -64,6 +64,9 @@ in {
   virtualisation.quadlet.containers.frigate = {
     containerConfig = {
       image = "ghcr.io/blakeblackshear/frigate:stable";
+      # Floating tag: opt in to the podman auto-update timer so it does not
+      # silently drift (see common/services/podman.nix).
+      autoUpdate = "registry";
       name = "frigate";
 
       # `privileged` has no dedicated quadlet option; it is a podman flag.

@@ -84,6 +84,9 @@ in {
   virtualisation.quadlet.containers.authelia = {
     containerConfig = {
       image = "authelia/authelia:latest";
+      # Floating tag: opt in to the podman auto-update timer so it does not
+      # silently drift (see common/services/podman.nix).
+      autoUpdate = "registry";
       name = "authelia";
 
       volumes = [

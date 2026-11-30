@@ -2,6 +2,9 @@
   virtualisation.quadlet.containers.matterjs-server = {
     containerConfig = {
       image = "ghcr.io/matter-js/matterjs-server:stable";
+      # Floating tag: opt in to the podman auto-update timer so it does not
+      # silently drift (see common/services/podman.nix).
+      autoUpdate = "registry";
       name = "matterjs-server";
 
       volumes = [
