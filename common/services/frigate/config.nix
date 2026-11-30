@@ -47,7 +47,7 @@ in {
     # The single-brace placeholders below are therefore expanded by go2rtc
     # itself, not frigate. Verified empirically by checking that
     # /api/streams returns a populated stream with credentials resolved.
-    go2rtc.streams.driveway = drivewayUrl;
+    go2rtc.streams.attic1 = secret "FRIGATE_ATTIC1_PATH";
 
     detect.enabled = true;
     snapshots.enabled = true;
