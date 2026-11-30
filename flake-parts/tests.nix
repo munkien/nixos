@@ -286,6 +286,93 @@
   ];
 
   # ---------------------------------------------------------------------------
+  # quadlet wiring.
+  #
+  # Every failure these guard against actually happened on server-home-1 in one
+  # session, and every one of them was invisible to `nix flake check` and
+  # `nh os build` because they are runtime properties of the generated units:
+  #
+  #   - units generated nowhere (tmpfs root, generator ran before /etc existed)
+  #   - authelia crash-looping on a short image name with auto-update enabled
+  #   - container images silently drifting while the tag moved upstream
+  #
+  # Assert them at evaluation time instead of discovering them by reboot.
+  # ---------------------------------------------------------------------------
+  quadletInvariants = hostName: cfg: let
+    containers = cfg.virtualisation.quadlet.containers or {};
+
+    # `AutoUpdate=registry` requires a registry host in the image reference.
+    # Without one podman refuses to start the container at all:
+    #   Error: short name: auto updates require fully-qualified image reference
+    unqualifiedAutoUpdate =
+      builtins.filter (
+        name: let
+          c = containers.${name}.containerConfig;
+        in
+          (c.autoUpdate or null)
+          != null
+          && !(builtins.match "[^/]+\\.[^/]+/.*" c.image != null)
+      )
+      (builtins.attrNames containers);
+
+    # Floating tags are the ones that need auto-update opt-in, otherwise they
+    # drift while the local image goes stale (this is how homeassistant ended up
+    # on a 4-month-old image against newer .storage).
+    isFloating = image:
+      builtins.match ".*:(stable|latest)" image != null;
+
+    floatingWithoutAutoUpdate =
+      builtins.filter (
+        name: let
+          c = containers.${name}.containerConfig;
+        in
+          isFloating c.image && (c.autoUpdate or null) == null
+      )
+      (builtins.attrNames containers);
+  in
+    lib.optionals (containers != {}) [
+      # The units must exist somewhere the generator will actually look. On a
+      # tmpfs root the default /etc/containers/systemd is empty when generators
+      # run, so QUADLET_UNIT_DIRS must point at a store path.
+      (assertTrue "quadlet-generator-units-reachable-${hostName}" (
+          (cfg.systemd.generatorEnvironment.QUADLET_UNIT_DIRS or "") != ""
+        ) ''
+          virtualisation.quadlet declares containers but
+          systemd.generatorEnvironment.QUADLET_UNIT_DIRS is unset.
+
+          systemd runs generators before /etc is populated on a tmpfs root, so
+          podman's generator finds an empty /etc/containers/systemd and emits no
+          units. Every container unit then reports as `bad` and nothing starts.
+          See common/services/quadlet-boot-order.nix.
+        '')
+
+      (assertTrue "quadlet-auto-update-images-fully-qualified-${hostName}" (
+          unqualifiedAutoUpdate == []
+        ) ''
+          Container(s) enable autoUpdate but use a short image name:
+          ${lib.concatStringsSep ", " unqualifiedAutoUpdate}
+
+          podman refuses to start these:
+            Error: short name: auto updates require fully-qualified image reference
+          Prefix the image with its registry host (docker.io/, ghcr.io/, ...).
+          This took authelia down when auto-update was first enabled.
+        '')
+
+      (assertTrue "quadlet-floating-tags-opt-in-to-auto-update-${hostName}" (
+          floatingWithoutAutoUpdate == []
+        ) ''
+          Container(s) use a floating tag (:stable / :latest) but do not set
+          autoUpdate = "registry":
+          ${lib.concatStringsSep ", " floatingWithoutAutoUpdate}
+
+          A floating tag with no auto-update silently drifts: the local image goes
+          stale while the tag moves upstream. That mismatch is what made
+          homeassistant crash-loop against a newer .storage schema. Either opt in
+          to auto-update, or pin a version deliberately.
+        '')
+    ];
+
+  # ---------------------------------------------------------------------------
   # Guards for removed/renamed options, so dead config cannot silently return.
   # ---------------------------------------------------------------------------
   removedOptionsInvariants = hostName: cfg: [
@@ -326,6 +413,7 @@
     ++ portabilityInvariants hostName cfg
     ++ rollbackInvariants hostName cfg
     ++ removedOptionsInvariants hostName cfg
+    ++ quadletInvariants hostName cfg
     ++ serverInvariants hostName cfg
     ++ graphicalExclusionInvariants hostName cfg
     ++ roleInvariants hostName cfg
@@ -375,6 +463,7 @@
         portability = portabilityInvariants;
         rollback = rollbackInvariants;
         removedOptions = removedOptionsInvariants;
+        quadlet = quadletInvariants;
         server = serverInvariants;
         graphicalExclusion = graphicalExclusionInvariants;
         role = roleInvariants;
