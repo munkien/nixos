@@ -83,7 +83,11 @@ in {
 
   virtualisation.quadlet.containers.authelia = {
     containerConfig = {
-      image = "authelia/authelia:latest";
+      # Fully qualified on purpose: `autoUpdate = "registry"` makes podman refuse
+      # to start a container whose image uses a short name --
+      #   Error: short name: auto updates require fully-qualified image reference
+      # -- and `authelia/authelia:latest` has no registry host. Docker Hub.
+      image = "docker.io/authelia/authelia:latest";
       # Floating tag: opt in to the podman auto-update timer so it does not
       # silently drift (see common/services/podman.nix).
       autoUpdate = "registry";
