@@ -1,24 +1,63 @@
 {
   config,
-  lib,
   pkgs,
   ...
 }: let
-  # Settings are attrsets in ./homeassistant-config.nix, rendered here.
+  # configuration.yaml is written as text, not via lib.generators.toYAML,
+  # because one line has to be a YAML tag: `themes: !include_dir_merge_named
+  # themes`. A generator can only emit scalars, so it quotes that value and HA
+  # then reads it as a literal string instead of an include -- the themes
+  # silently stop loading, which is exactly the failure this commit is undoing.
+  # Everything else here is a plain scalar and would be fine either way.
   #
-  # Only `template:` is declared, and that is the point: a full YAML would have
-  # to reproduce every integration HA has set up through its UI, which is not
-  # attrsets but .storage -- and pinning that would mean hand-maintaining a
-  # mirror that silently diverges. `!include` is not available either, because
-  # HA's configuration.yaml is bind-mounted from the store and the include
-  # target would have to be alongside it, writable, which the store is not.
+  # History worth keeping: 2fcd3e2 introduced this file with only
+  # `default_config` + `template` and bind-mounted it over the /config copy.
+  # The blocks below were in that copy and were hidden by the mount, so they
+  # stopped loading -- themes, the reverse-proxy trust config, and influxdb.
+  # They are reproduced here from the last readable copy (August 2025,
+  # /persist/ImportantData/.../homeassistant/configuration.yaml), which is also
+  # the only reason `automation: !include` is known to have been commented out
+  # rather than active: the automations are all `restored: True` in the entity
+  # registry, i.e. they came from .storage, not from automations.yaml.
   #
-  # So this file owns `default_config` + `template`, and HA keeps writing its
-  # own state under /config for everything else.
-  hassYaml = pkgs.writeText "configuration.yaml" (lib.generators.toYAML {} {
-    default_config = {};
+  # Anything added here must also be added to that mental model: the store file
+  # is the only configuration.yaml HA sees, so an omitted block is not "still in
+  # /config somewhere", it is gone.
+  hassTemplateYaml = (pkgs.formats.yaml {}).generate "hass-template.yaml" {
     inherit (config.my.hassTemplateSensors) template;
-  });
+  };
+
+  hassYaml = pkgs.runCommand "configuration.yaml" {} ''
+    {
+      cat <<'HEADER'
+    %YAML 1.1
+    ---
+    default_config: {}
+
+    # Themes are a directory of YAML files next to this one, so this stays a
+    # tag, not a string.
+    frontend:
+      themes: !include_dir_merge_named themes
+
+    http:
+      use_x_forwarded_for: true
+      trusted_proxies:
+        - 172.30.0.0/24
+        - 127.0.0.1
+        - ::1
+        - fe80::/64
+        - fe00::/64
+        - fd00::/64
+
+    # Listed with no options in the original; an empty block is what that means.
+    influxdb:
+
+    HEADER
+      # Skip the generated file's own `%YAML 1.1` and `---` lines: the block is
+      # being spliced into an existing document, not starting a new one.
+      tail -n +3 ${hassTemplateYaml}
+    } > $out
+  '';
 in {
   # Settings live in ./homeassistant-config.nix; imported here so a host keeps
   # importing a single homeassistant entrypoint (same shape as frigate).
