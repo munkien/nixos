@@ -175,6 +175,69 @@
               {{ (limit - i) | round(2) if i < limit else 0 }}'';
           }
         ];
+
+        # The thermostat Smart Heating Control drives.
+        #
+        # This replaced an equivalent MQTT-discovery climate. Both read and
+        # write the same ebusd topics, but MQTT can only subscribe to topics,
+        # and the room temperature we want comes from the ventilation unit --
+        # an entity of the Dantherm integration, not an MQTT one. A template
+        # climate can read any entity in the instance, so the two sources
+        # (ebusd for setpoint/mode, Dantherm for room temperature) finally live
+        # in one entity instead of needing a bridge publisher in between.
+        climate = [
+          {
+            name = "Heat Pump Z1";
+            unique_id = "ebusd_720_z1_thermostat";
+
+            # Room temperature from the ventilation unit's extract duct: the
+            # air pulled out of the house, which is what the rooms actually
+            # are. It reads ~1.5 °C warmer than the 720's own sensor
+            # (23.5 vs 22.0), because the extract duct also carries bathroom
+            # and kitchen air. That bias is chosen deliberately: it makes SHC
+            # heat slightly less, and the 720 controller's sensor sits in the
+            # controller, not in a room.
+            current_temperature = ''
+              {{ states("sensor.ventilation_unit_extract_temperature") | float(0) }}'';
+
+            # The 720 reports the active setpoint here. Reading it from the
+            # ebusd sensor rather than tracking what we last sent keeps the
+            # entity honest when the pump's own schedule moves it.
+            target_temperature = ''
+              {{ states("sensor.heating_ebusd_720_z1actualroomtempdesired") | float(20) }}'';
+
+            # ebusd reports z1OpMode as off/auto/day/night. 'day' and 'night'
+            # are both "heat" to HA; the schedule distinction is the 720's.
+            hvac_mode = ''
+              {{ {"off": "off", "day": "heat", "night": "heat", "auto": "auto"}
+                 .get(states("sensor.heating_ebusd_720_z1opmode"), "heat") }}'';
+            hvac_modes = "{{ ['off', 'heat'] }}";
+
+            min_temperature = 15;
+            max_temperature = 25;
+            precision = 0.5;
+            temperature_unit = "°C";
+
+            set_temperature = [
+              {
+                action = "mqtt.publish";
+                data = {
+                  topic = "ebusd/720/Z1ActualRoomTempDesired/set";
+                  payload = "{{ temperature }}";
+                };
+              }
+            ];
+            set_hvac_mode = [
+              {
+                action = "mqtt.publish";
+                data = {
+                  topic = "ebusd/720/Z1OpMode/set";
+                  payload = "{{ 'off' if hvac_mode == 'off' else 'auto' }}";
+                };
+              }
+            ];
+          }
+        ];
       }
     ];
   };
