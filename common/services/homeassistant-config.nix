@@ -32,7 +32,12 @@
     # Mean depth below the integral threshold over the window, from the
     # statistics helper. 0 means the pump never fell behind; larger means it
     # spent time (and depth) in deficit.
-    deficitMean = "sensor.heating_ebusd_hmu_vp_integral_deficit_mean_24h";
+    #
+    # The entity_id carries no `heating_ebusd_hmu_` prefix, unlike the three
+    # helpers above: those are statistics over *ebusd* entities and inherit
+    # that device's name, while this one measures the template sensor below,
+    # which belongs to no ebusd device.
+    deficitMean = "sensor.vp_integral_deficit_mean_24h";
     integral = "sensor.heating_ebusd_hmu_energyintegral";
 
     # EnergyIntegral deficit threshold, °min. EnergyIntegral is negative when
