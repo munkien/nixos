@@ -175,6 +175,7 @@ in
                 bookmarks = [
                   (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
                   (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
+                  (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
                 ];
               }
             ];
