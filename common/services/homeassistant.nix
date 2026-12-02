@@ -31,6 +31,20 @@
   # automatically wanted config: each block has to still have a service behind
   # it. Re-add it only together with an actual InfluxDB container.
   #
+  # `http:` went the same way, for a different reason. 86b4557 restored it to
+  # put `trusted_proxies` and `use_x_forwarded_for` back -- but HA had already
+  # migrated HTTP config to .storage/http on 2026-08-08 (`yaml_migration_done:
+  # true`), and it warns that the YAML block is IGNORED and must be removed:
+  #
+  #   The HTTP configuration in configuration.yaml has already been migrated
+  #   ... This stops working in version 2027.2.0. Please address before upgrading.
+  #
+  # So the restored block never took effect: .storage/http holds x_frame_options,
+  # login_attempts_threshold, ssl_profile, ip_ban_enabled, server_port and
+  # cors_allowed_origins -- and NOT trusted_proxies. Proxy trust has to be set
+  # under Settings > System > Network, which is the only place HA reads it now.
+  # Keeping the block here would both do nothing and break the 2027.2 upgrade.
+  #
   # Anything added here must also be added to that mental model: the store file
   # is the only configuration.yaml HA sees, so an omitted block is not "still in
   # /config somewhere", it is gone.
@@ -49,16 +63,6 @@
     # tag, not a string.
     frontend:
       themes: !include_dir_merge_named themes
-
-    http:
-      use_x_forwarded_for: true
-      trusted_proxies:
-        - 172.30.0.0/24
-        - 127.0.0.1
-        - ::1
-        - fe80::/64
-        - fe00::/64
-        - fd00::/64
 
     HEADER
       # Skip the generated file's own `%YAML 1.1` and `---` lines: the block is
