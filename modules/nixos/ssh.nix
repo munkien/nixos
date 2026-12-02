@@ -17,7 +17,10 @@ _: {
 
   # System-wide SSH client configuration
   programs.ssh = {
-    startAgent = true;
+    # startAgent is intentionally NOT set: home-manager's services.ssh-agent
+    # owns the single agent at /run/user/1000/ssh-agent. Having both let a
+    # display manager's session-startup agent race the systemd one for
+    # SSH_AUTH_SOCK, so a key added to one was invisible to the other.
     extraConfig = ''
       ServerAliveInterval 60
       ServerAliveCountMax 3

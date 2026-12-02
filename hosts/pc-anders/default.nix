@@ -21,6 +21,14 @@
     gaming.enable = true;
     healthCheck.enable = true;
     flakeDir = "/home/munkien/nixos";
+
+    # Prompt for the key passphrase at Plasma login (ksshaskpass), then re-add
+    # it every 12h so it never expires mid-session. Without this the hardware
+    # key never got loaded here -- the option was only set on server-home-1.
+    sshKeyAutoLoad = {
+      enable = true;
+      keys = "~/.ssh/id_ed25519";
+    };
   };
 
   services.comin.enable = true;
