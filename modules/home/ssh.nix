@@ -61,25 +61,42 @@ in {
         fi
   '';
 
-  home.activation.loadSSHKeys =
+  # The key is passphrase-protected, so loading it requires a PROMPT -- and a
+  # home-manager activation hook has no terminal and no session bus, so it can
+  # never answer one. That is the second half of why the agent sat empty:
+  # ssh-add was being run where ksshaskpass is unable to appear, and its
+  # failure was hidden by `2>/dev/null || true`.
+  #
+  # Plasma reads ~/.config/plasma-workspace/env/*.sh at session start, inside
+  # the graphical session, where ksshaskpass and the portal are both live. That
+  # is the only context in which a passphrase dialog can actually be shown.
+  #
+  # Skipped when the agent already holds a key, so a re-login inside the 24h
+  # lifetime does not prompt again.
+  home.file.".config/plasma-workspace/env/ssh-add.sh" =
     lib.mkIf (
       (sshKeyAutoLoad.enable or false) && (sshKeyAutoLoad.keys or "") != ""
-    ) ''
-      if [ -n "''${SSH_AUTH_SOCK:-}" ] && [ -S "$SSH_AUTH_SOCK" ]; then
+    ) {
+      executable = true;
+      text = ''
+        # Added by modules/home/ssh.nix. Runs at Plasma session start.
         for key in ${sshKeyAutoLoad.keys}; do
-          # Expand leading ~ if configured
           key="''${key/#\~/$HOME}"
-          if [ -f "$key" ]; then
-            # stderr is kept: a key that fails to load used to do so silently
-            # (`2>/dev/null || true`), which is how an empty agent went
-            # unnoticed until SSH started refusing connections an hour later.
-            run ssh-add "$key" || true
-          else
+          if [ ! -f "$key" ]; then
             echo "sshKeyAutoLoad: no such key: $key" >&2
+            continue
           fi
+          # Already loaded? Then do not prompt again.
+          if ssh-add -l 2>/dev/null | grep -qF "$(ssh-keygen -lf "$key" 2>/dev/null | awk '{print $2}')"; then
+            continue
+          fi
+          # ksshaskpass shows the dialog; SSH_ASKPASS_REQUIRE=force makes ssh-add
+          # use it even though a tty may be present.
+          SSH_ASKPASS_REQUIRE=force ssh-add "$key" < /dev/null || \
+            echo "sshKeyAutoLoad: failed to load $key" >&2
         done
-      fi
-    '';
+      '';
+    };
 
   # Keep GPG agent for GPG signing only so it does not hijack SSH_AUTH_SOCK
   services.gpg-agent = {
