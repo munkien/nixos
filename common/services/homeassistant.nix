@@ -13,12 +13,23 @@
   # History worth keeping: 2fcd3e2 introduced this file with only
   # `default_config` + `template` and bind-mounted it over the /config copy.
   # The blocks below were in that copy and were hidden by the mount, so they
-  # stopped loading -- themes, the reverse-proxy trust config, and influxdb.
+  # stopped loading -- themes and the reverse-proxy trust config.
   # They are reproduced here from the last readable copy (August 2025,
   # /persist/ImportantData/.../homeassistant/configuration.yaml), which is also
   # the only reason `automation: !include` is known to have been commented out
   # rather than active: the automations are all `restored: True` in the entity
   # registry, i.e. they came from .storage, not from automations.yaml.
+  #
+  # `influxdb:` was in that August copy too and 86b4557 restored it -- but no
+  # InfluxDB has run on this host since, so the restore only bought a startup
+  # error on every boot:
+  #
+  #   ERROR [influxdb.config_flow] Cannot connect to InfluxDB ... localhost:8086
+  #   ... Connection refused
+  #
+  # It is deliberately absent now. Config copied out of an old /config is not
+  # automatically wanted config: each block has to still have a service behind
+  # it. Re-add it only together with an actual InfluxDB container.
   #
   # Anything added here must also be added to that mental model: the store file
   # is the only configuration.yaml HA sees, so an omitted block is not "still in
@@ -48,9 +59,6 @@
         - fe80::/64
         - fe00::/64
         - fd00::/64
-
-    # Listed with no options in the original; an empty block is what that means.
-    influxdb:
 
     HEADER
       # Skip the generated file's own `%YAML 1.1` and `---` lines: the block is
