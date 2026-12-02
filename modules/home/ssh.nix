@@ -21,9 +21,26 @@
 in {
   # NOTE: programs.ssh.enable is intentionally NOT used so ~/.ssh/config stays
   # a real 0600 user-owned file rather than a 0444 /nix/store symlink.
+  # 3600 was the original value and it did not do what it looked like it did:
+  # it expires every identity an hour after ssh-add, and nothing re-adds them.
+  # `home.activation.loadSSHKeys` below only runs on home-manager activation
+  # (login or a rebuild), so once the hour passed the agent held no keys at all
+  # for the rest of the session:
+  #
+  #   $ ssh-add -l
+  #   The agent has no identities.
+  #
+  # That surfaced as intermittent `Permission denied (publickey)` -- failures
+  # that looked like a server-side auth problem but were the local agent having
+  # silently emptied itself, which also made the symptom appear "fixed" after
+  # any rebuild re-ran the activation hook.
+  #
+  # 24h keeps the security property (an agent socket left behind on a shared
+  # machine still goes stale) without expiring keys in the middle of a working
+  # day. Raise this rather than dropping it if the expiry is ever wanted gone.
   services.ssh-agent = {
     enable = true;
-    defaultMaximumIdentityLifetime = 3600;
+    defaultMaximumIdentityLifetime = 86400;
   };
 
   home.activation.sshConfigRealFile = lib.hm.dag.entryAfter ["writeBoundary"] ''
@@ -53,7 +70,12 @@ in {
           # Expand leading ~ if configured
           key="''${key/#\~/$HOME}"
           if [ -f "$key" ]; then
-            run ssh-add "$key" 2>/dev/null || true
+            # stderr is kept: a key that fails to load used to do so silently
+            # (`2>/dev/null || true`), which is how an empty agent went
+            # unnoticed until SSH started refusing connections an hour later.
+            run ssh-add "$key" || true
+          else
+            echo "sshKeyAutoLoad: no such key: $key" >&2
           fi
         done
       fi
