@@ -208,9 +208,18 @@
 
             # ebusd reports z1OpMode as off/auto/day/night. 'day' and 'night'
             # are both "heat" to HA; the schedule distinction is the 720's.
+            # Every op-mode except "off" is heat. Mapping day/night/auto to
+            # their own names instead put the entity outside its own
+            # `hvac_modes`: when the 720's schedule switched it to "auto" on
+            # 2026-12-02 the template reported "auto", HA rejected it
+            #   Received invalid climate hvac_mode: auto for entity
+            #   climate.heat_pump_z1, expected one of off, heat
+            # and the entity sat `unknown` while still polling. The schedule
+            # distinction is the 720's, not HA's -- set_hvac_mode below still
+            # sends "auto"/"off", so the pump is driven exactly as before.
             hvac_mode = ''
-              {{ {"off": "off", "day": "heat", "night": "heat", "auto": "auto"}
-                 .get(states("sensor.heating_ebusd_720_z1opmode"), "heat") }}'';
+              {{ "off" if states("sensor.heating_ebusd_720_z1opmode") == "off"
+                 else "heat" }}'';
             hvac_modes = "{{ ['off', 'heat'] }}";
 
             min_temperature = 15;
