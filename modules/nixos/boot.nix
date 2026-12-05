@@ -17,23 +17,63 @@
       generic-extlinux-compatible.enable = lib.mkDefault (!pkgs.stdenv.hostPlatform.isx86_64);
     };
 
-    # Automatic Boot Assessment: a new generation is given `tries` boot attempts.
-    # Each boot decrements a counter; reaching boot-complete.target makes
-    # systemd-bless-boot.service mark the entry good. A generation whose counter
-    # reaches zero is skipped in favour of the previous one. This is the local,
-    # network-independent rollback path: it works even when the broken generation
-    # is itself what breaks networking.
+    # Automatic Boot Assessment: DISABLED. Choosing an older generation is done
+    # from the systemd-boot menu instead, which lists every entry in
+    # configurationLimit (30) below.
     #
-    # Requires systemd-boot, which is x86_64-only here (see above); other
-    # platforms keep generic-extlinux-compatible and have no automatic fallback.
+    # It used to be enabled with tries = 3, on the theory that a generation which
+    # fails to boot would be rolled back automatically. That never worked on
+    # hosts running comin. Boot counting depends on systemd-boot's
+    # LoaderBootCountPath EFI variable, which systemd-bless-boot reads to find the
+    # counter it has to clear. systemd-boot writes that variable at boot and
+    # expects the entry set to stay put until the next one; but comin prunes boot
+    # entries to deploymentBootEntryCapacity (3, default) every time it deploys,
+    # polling every 60s. A deploy between boots deletes the entry the variable
+    # points at, so bless then fails with
     #
-    # Note: boot-complete.target is gated further by the fleet-health-check unit
-    # in ./boot-health.nix, so "good" means the health checks passed, not merely
-    # that userspace came up.
+    #   Can't find boot counter source file for '/loader/entries/nixos-<pruned>.conf'
+    #
+    # and no generation is ever marked good or bad. Worse, switch-to-configuration
+    # stops and restarts systemd-bless-boot during activation; it fails, and the
+    # final scan for units in a failed state makes the whole switch exit 4 with
+    # "the following units failed: systemd-bless-boot.service" even though every
+    # change applied.
+    #
+    # So the mechanism was not providing rollback, while reliably breaking
+    # activation. Comin and boot counting cannot both own the boot entry set.
+    #
+    # What is NOT lost: the boot menu. configurationLimit = 30 keeps 30
+    # generations on the ESP, loader.conf sets a 5s timeout, and any of them can
+    # be picked at boot. That is the manual rollback path, and it does not depend
+    # on anything here.
+    #
+    # Re-enabling this requires solving the entry-set ownership conflict first --
+    # either comin must stop managing boot entries on hosts that use boot
+    # counting, or boot counting must be dropped for comin-managed hosts. Note
+    # that flake-parts/tests.nix asserts boot counting is enabled, so that
+    # assertion has to change with it.
     loader.systemd-boot.bootCounting = {
-      enable = lib.mkDefault pkgs.stdenv.hostPlatform.isx86_64;
+      enable = lib.mkDefault false;
       tries = 3;
     };
+
+    # bootCounting.enable = false is NOT enough on its own. nixpkgs only uses it
+    # to set systemd-boot's own "bootCounting" flag and to stop new entries being
+    # written with counters; the systemd-bless-boot.service unit is still emitted
+    # by systemd whenever the package ships a bootloader:
+    #
+    #   systemd.services.systemd-bless-boot = lib.mkIf cfg.package.withBootloader { ... };
+    #
+    # So the unit keeps existing and keeps running `systemd-bless-boot good`. With
+    # a comin-pruned entry behind LoaderBootCountPath that command exits 1, the
+    # unit lands in "failed", and switch-to-configuration's final scan for failed
+    # units makes every switch exit 4 with
+    # "the following units failed: systemd-bless-boot.service".
+    #
+    # Disabling the unit outright is the only config-level way to stop that, and
+    # it is correct here: with no boot counters there is nothing for it to
+    # bless or un-bless. Rollback is by picking an entry from the boot menu.
+    systemd.services.systemd-bless-boot.enable = false;
 
     # Early-Boot & Persistence
     initrd = {

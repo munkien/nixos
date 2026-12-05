@@ -154,31 +154,33 @@
   ];
 
   # ---------------------------------------------------------------------------
-  # Rollback safety: Automatic Boot Assessment + the health gate.
+  # Rollback safety: the health gate.
   #
   # These guard the mechanism that lets an unreachable host recover by itself.
   # They are deliberately explicit: getting this wrong silently leaves a machine
   # with no way back, which is worse than an obvious boot failure.
+  #
+  # Automatic Boot Assessment (bootCounting) used to be asserted here too. It was
+  # removed because it never worked on comin-managed hosts: comin prunes boot
+  # entries to deploymentBootEntryCapacity, which deletes the entry
+  # LoaderBootCountPath points at and makes systemd-bless-boot fail. See the long
+  # note in modules/nixos/boot.nix. Choosing an older generation is done from the
+  # systemd-boot menu instead, so the invariants below now assert THAT instead.
   # ---------------------------------------------------------------------------
   rollbackInvariants = hostName: cfg: [
-    (assertTrue "boot-counting-enabled-${hostName}" cfg.boot.loader.systemd-boot.bootCounting.enable ''
-      Automatic Boot Assessment is disabled. Without it a generation that fails to
-      boot is never rolled back automatically. Requires systemd-boot (x86_64).
-    '')
-
-    (assertTrue "boot-counting-tries-positive-${hostName}" (cfg.boot.loader.systemd-boot.bootCounting.tries >= 2) ''
-      bootCounting.tries must be >= 2, otherwise a generation is marked bad after a
-      single failure and a transient problem rolls back a good revision.
-    '')
-
-    (assertTrue "boot-counting-fits-configuration-limit-${hostName}" (
-        cfg.boot.loader.systemd-boot.bootCounting.tries
-        < cfg.boot.loader.systemd-boot.configurationLimit
+    (assertTrue "boot-menu-retains-generations-${hostName}" (
+        cfg.boot.loader.systemd-boot.configurationLimit >= 3
       ) ''
-        bootCounting.tries must be lower than configurationLimit, otherwise the
-        previous generation may already have been garbage-collected from /boot and
-        there is nothing to fall back to.
+        configurationLimit is below 3, so there is no menu of earlier generations to
+        fall back to. Without boot counting this limit IS the manual rollback path.
       '')
+
+    (assertTrue "boot-counting-off-${hostName}" (!cfg.boot.loader.systemd-boot.bootCounting.enable) ''
+      bootCounting is enabled on this host. It cannot work alongside comin, which
+      prunes the boot entries its bless step depends on; enabling it makes
+      systemd-bless-boot fail and every switch exit 4. Fix the entry-set ownership
+      conflict in modules/nixos/boot.nix before re-enabling it.
+    '')
 
     (assertTrue "health-check-enabled-${hostName}" cfg.my.healthCheck.enable ''
       The health gate is disabled, so boot-complete.target is reached as soon as
