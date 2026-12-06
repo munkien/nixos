@@ -1,0 +1,274 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  cfg = config.my.protonVpn;
+
+  # Policy routing for torrent traffic only.
+  #
+  # The design deliberately does NOT touch the default route. pc-anders runs
+  # Tailscale with --accept-dns, and it is a gaming desktop whose traffic should
+  # use the physical link. So the tunnel gets its own routing table, and only
+  # packets from the torrent client's uid are steered into it.
+  #
+  # `table = "off"` is the load-bearing setting: wg-quick installs no routes at
+  # all, so bringing proton0 up cannot capture the host. The single route into
+  # proton0 is added by hand below, into table 100.
+  tableId = 100;
+
+  # Torrent traffic is identified by uid, not by fwmark. A uid rule cannot be
+  # bypassed by the application choosing a different socket, because the kernel
+  # evaluates it per packet.
+  #
+  # This matches ONLY the dedicated qbittorrent service account, which is why
+  # the client runs headless under services.qbittorrent rather than from the
+  # desktop session. Matching the interactive user (uid 1000) would have
+  # constrained every process that user runs -- browsers, git, Steam -- to the
+  # VPN, which is not what "torrent traffic only" means.
+  torrentUser = "qbittorrent";
+
+  # The uid is not hardcoded anywhere. Pairing a literal with a "keep in sync"
+  # comment is exactly how a killswitch ends up silently matching the wrong
+  # account, so the rule reads the uid from the user declaration instead.
+  torrentUid = config.users.users.${torrentUser}.uid;
+
+  ip = "${pkgs.iproute2}/bin/ip";
+  iptables = "${pkgs.iptables}/bin/iptables";
+  chain = "proton-torrent";
+in {
+  options.my.protonVpn = {
+    enable = lib.mkEnableOption "Proton VPN WireGuard tunnel for torrent traffic";
+
+    endpoint = lib.mkOption {
+      type = lib.types.str;
+      example = "45.83.126.1:51820";
+      description = "Proton VPN server endpoint (host:port).";
+    };
+
+    peerPublicKey = lib.mkOption {
+      type = lib.types.str;
+      description = "Proton VPN server public key.";
+    };
+
+    address = lib.mkOption {
+      type = lib.types.str;
+      default = "10.2.0.2/32";
+      description = "Tunnel address assigned by Proton VPN.";
+    };
+
+    listenPort = lib.mkOption {
+      type = lib.types.port;
+      default = 51413;
+      description = ''
+        qBittorrent's torrenting port. It is permitted only on proton0 and
+        dropped everywhere else, which is what makes the tunnel fail closed.
+      '';
+    };
+
+    webuiPort = lib.mkOption {
+      type = lib.types.port;
+      default = 8080;
+      description = "qBittorrent web UI port, reachable on localhost only.";
+    };
+
+    downloadDir = lib.mkOption {
+      type = lib.types.path;
+      default = "/home/munkien/Downloads/torrents";
+      description = ''
+        Where qBittorrent saves downloads. Created group-writable for the
+        torrent group so the desktop user can manage the files, since the
+        client itself runs as a separate system account.
+      '';
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    # Only the private key is a secret; endpoint and public key are not.
+    age.secrets.proton-wg = {
+      # Relative path, like every other module here. agenix-rekey resolves
+      # rekeyFile through the flake source, so an absolute path built from
+      # config would point at the working tree and fail with "doesn't exist.
+      # Have you added it to git?".
+      rekeyFile = ../../secrets/services/proton-wg.age;
+      mode = "0400";
+      owner = torrentUser;
+    };
+
+    users.users.${torrentUser} = {
+      isSystemUser = true;
+      group = torrentUser;
+
+      # The uid is stated explicitly. A system uid is otherwise allocated at
+      # activation time, which leaves config.users.users.<name>.uid null during
+      # evaluation -- and this module needs a concrete number to render the
+      # firewall rule. Deriving it rather than duplicating it means the rule
+      # cannot drift from the account.
+      uid = 989;
+
+      home = "/var/lib/qBittorrent";
+    };
+    users.groups.${torrentUser} = {};
+
+    # The client itself. nixpkgs provides a hardened unit, so there is no reason
+    # to hand-roll one.
+    services.qbittorrent = {
+      enable = true;
+      inherit (cfg) webuiPort;
+      torrentingPort = cfg.listenPort;
+      user = torrentUser;
+      group = torrentUser;
+
+      # openFirewall stays false: the port is opened on proton0 only, below.
+      # Opening it globally would let inbound peers reach the host over the
+      # physical link, defeating the point.
+      openFirewall = false;
+
+      serverConfig = {
+        LegalNotice.Accepted = true;
+        BitTorrent.Session = {
+          # Bind outgoing connections to the tunnel. The kernel uid rule
+          # already forces this, but telling qBittorrent makes the intent
+          # explicit and makes it fail loudly if the interface is absent.
+          Interface = "proton0";
+          InterfaceName = "proton0";
+          Port = cfg.listenPort;
+        };
+        Preferences = {
+          WebUI = {
+            # Bound to loopback: the web UI is then reachable at
+            # http://localhost:8080 but never from the network or the tunnel.
+            Address = "127.0.0.1";
+            Port = cfg.webuiPort;
+            # Set a password on first login; the PKDF2 hash has to be generated
+            # by qBittorrent itself, so it cannot be declared here.
+            LocalHostAuth = true;
+          };
+          Downloads.SavePath = cfg.downloadDir;
+        };
+      };
+    };
+
+    # nixpkgs' qbittorrent unit sets PrivateUsers = true. That places the
+    # service in a user namespace which remaps uids, so iptables would no longer
+    # match --uid-owner against the host uid and the killswitch below would be
+    # silently inert. Turning it off is the price of uid-based isolation; the
+    # remaining sandboxing (ProtectHome, ProtectSystem, system call filter)
+    # stays in place.
+    systemd = {
+      services.qbittorrent = {
+        serviceConfig.PrivateUsers = lib.mkForce false;
+
+        # The client needs the tunnel up; without it there is nothing to route
+        # to.
+        after = ["wg-quick-proton0.service"];
+        wants = ["wg-quick-proton0.service"];
+      };
+
+      # Shared download directory. The client runs as its own account, so the
+      # desktop user needs group access to manage what it fetches.
+      tmpfiles.rules = [
+        "d ${cfg.downloadDir} 2775 munkien ${torrentUser} - -"
+      ];
+    };
+
+    networking = {
+      wg-quick.interfaces.proton0 = {
+        address = [cfg.address];
+        privateKeyFile = config.age.secrets.proton-wg.path;
+
+        # No routes, no DNS. Both would capture the host -- see the header.
+        table = "off";
+        # `dns` is intentionally left unset: wg-quick would replace the
+        # resolver system-wide, which breaks Tailscale's --accept-dns and
+        # leaks lookups.
+
+        peers = [
+          {
+            publicKey = cfg.peerPublicKey;
+            inherit (cfg) endpoint;
+
+            # The Proton config shipped AllowedIPs = 0.0.0.0/0, ::/0, i.e. a
+            # full-tunnel. Narrowed here to the tunnel network so the kernel
+            # does not consider the physical link's traffic eligible for
+            # proton0.
+            allowedIPs = ["10.2.0.0/16"];
+
+            persistentKeepalive = 25;
+          }
+        ];
+      };
+
+      # Killswitch.
+      #
+      # iptables, not nftables: this host runs Docker and libvirt, both of which
+      # manage iptables directly, and nixpkgs documents that enabling nftables
+      # alongside them breaks container and VM networking.
+      firewall = {
+        interfaces.proton0 = {
+          allowedTCPPorts = [cfg.listenPort];
+          allowedUDPPorts = [cfg.listenPort];
+        };
+
+        # extraCommands re-runs on every firewall reload, so every rule must be
+        # safe to apply repeatedly. The chain is flushed on entry for that
+        # reason, and because NixOS only flushes its own nixos-fw* chains.
+        extraCommands = ''
+          ${iptables} -N ${chain} 2>/dev/null || true
+          ${iptables} -F ${chain}
+          ${iptables} -A ${chain} -o proton0 -j RETURN
+          ${iptables} -A ${chain} -j REJECT
+          ${iptables} -C OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null \
+            || ${iptables} -A OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain}
+        '';
+
+        extraStopCommands = ''
+          ${iptables} -D OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null || true
+          ${iptables} -F ${chain} 2>/dev/null || true
+          ${iptables} -X ${chain} 2>/dev/null || true
+        '';
+      };
+    };
+
+    # Route only the torrent uid's traffic into proton0.
+    systemd.services.proton0-policy-routing = {
+      description = "Route torrent traffic through the Proton VPN tunnel";
+      wantedBy = ["multi-user.target"];
+      after = ["wg-quick-proton0.service"];
+      bindsTo = ["wg-quick-proton0.service"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        set -eu
+        # Idempotent: re-running must not stack duplicate rules or routes.
+        ${ip} route replace default dev proton0 table ${toString tableId}
+        ${ip} rule del uidrange ${toString torrentUid}-${toString torrentUid} table ${toString tableId} 2>/dev/null || true
+        ${ip} rule add uidrange ${toString torrentUid}-${toString torrentUid} table ${toString tableId} priority 500
+      '';
+      preStop = ''
+        ${ip} rule del uidrange ${toString torrentUid}-${toString torrentUid} table ${toString tableId} 2>/dev/null || true
+        ${ip} route flush table ${toString tableId} 2>/dev/null || true
+      '';
+    };
+
+    # The web UI is deliberate loopback-only, so there is nothing to expose.
+    # The key is never read through the store, which is world-readable;
+    # referencing the agenix path at runtime is what keeps it out.
+
+    assertions = [
+      {
+        assertion = config.networking.firewall.enable;
+        message = "my.protonVpn.enable requires networking.firewall.enable: the killswitch is the firewall.";
+      }
+      {
+        # extraCommands only exists on the iptables backend. Enabling nftables
+        # here would silently drop the killswitch *and* break Docker/libvirt.
+        assertion = !config.networking.nftables.enable;
+        message = "my.protonVpn uses the iptables firewall backend; do not enable networking.nftables on the same host.";
+      }
+    ];
+  };
+}

@@ -22,6 +22,20 @@
     healthCheck.enable = true;
     flakeDir = "/home/munkien/nixos";
 
+    # Torrent traffic only. The tunnel installs no default route (table = "off")
+    # and traffic is steered by uid, so Tailscale and normal desktop traffic are
+    # unaffected. See modules/nixos/proton-vpn.nix.
+    protonVpn = {
+      enable = true;
+      endpoint = "45.83.126.1:51820";
+
+      # The server's public key, not a credential: it is the peer this host
+      # authenticates to, and it is meaningless without the private key that
+      # lives encrypted in secrets/services/proton-wg.age. ripsecrets matches on
+      # the base64 shape and cannot tell the two apart, hence the allowlist.
+      peerPublicKey = "JMGP8LdMl8N5Q8lXt25cPpvMcWvzoVjP/bAZ+88LUCM="; # pragma: allowlist secret
+    };
+
     # Prompt for the key passphrase at Plasma login (ksshaskpass), then re-add
     # it every 12h so it never expires mid-session. Without this the hardware
     # key never got loaded here -- the option was only set on server-home-1.

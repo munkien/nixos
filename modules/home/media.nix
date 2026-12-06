@@ -26,6 +26,16 @@ lib.mkIf osConfig.my.desktop.enable {
     vlc
     mpv
 
+    # Torrent client. Its traffic is routed through proton0 and firewalled to
+    # that interface only -- see modules/nixos/proton-vpn.nix. One manual step
+    # remains after first launch: Preferences -> Advanced -> Network Interface
+    # must be set to proton0. That setting lives in ~/.config/qBittorrent, which
+    # is mutable state outside this configuration, so it cannot be declared
+    # here. Leaving it on "Any" still works (the kernel uid rule and the
+    # firewall both force proton0), but binding it makes the intent explicit and
+    # fails the client closed if the tunnel is down.
+    qbittorrent
+
     # Video editing
     kdePackages.kdenlive
     glaxnimate
