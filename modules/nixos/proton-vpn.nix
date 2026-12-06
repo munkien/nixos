@@ -29,9 +29,11 @@
   # VPN, which is not what "torrent traffic only" means.
   torrentUser = "qbittorrent";
 
-  # The uid is not hardcoded anywhere. Pairing a literal with a "keep in sync"
-  # comment is exactly how a killswitch ends up silently matching the wrong
-  # account, so the rule reads the uid from the user declaration instead.
+  # Deliberately in the low part of the system range, well clear of the block
+  # NixOS allocates dynamically. The first attempt left uid null and pinned 989
+  # instead: 989 is where sshd lands, so the two accounts collided and the
+  # killswitch would have matched sshd as well. Nothing below ~300 is handed out
+  # automatically, so this cannot be taken from another account.
   torrentUid = config.users.users.${torrentUser}.uid;
 
   ip = "${pkgs.iproute2}/bin/ip";
@@ -100,12 +102,10 @@ in {
       isSystemUser = true;
       group = torrentUser;
 
-      # The uid is stated explicitly. A system uid is otherwise allocated at
-      # activation time, which leaves config.users.users.<name>.uid null during
-      # evaluation -- and this module needs a concrete number to render the
-      # firewall rule. Deriving it rather than duplicating it means the rule
-      # cannot drift from the account.
-      uid = 989;
+      # Explicit, because a null uid is "picked on activation", which is how the
+      # collision above happened. 200 sits in the static range NixOS reserves
+      # for declared accounts, so it is never allocated automatically.
+      uid = 200;
 
       home = "/var/lib/qBittorrent";
     };
