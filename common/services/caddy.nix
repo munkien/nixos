@@ -24,6 +24,9 @@
 
   services.caddy.package = pkgs.caddy.withPlugins {
     plugins = ["github.com/caddy-dns/cloudflare@v0.2.4"];
-    hash = "sha256-tubXIDCJnO2mvdnPlZclwDhNGaeeYLSt7lnni3+pXDo=";
+    # Hash of the xcaddy-generated plugin source. Upstream v0.2.4 of the
+    # Cloudflare DNS module was re-tagged, so the old hash stopped matching
+    # and every comin build failed with a fixed-output mismatch.
+    hash = "sha256-rpvV/CHi6aqTqJbMtoSDuOUIENkhOdXwbOiXtOkJEmw=";
   };
 }
