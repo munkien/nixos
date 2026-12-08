@@ -290,38 +290,40 @@
   # automation), and configuration.yaml is generated here, so it is declared
   # as an option and rendered by homeassistant.nix like `template:` already is.
   config.my.hassShellCommands = {
-    # The IEEE-754 conversion happens in python3, not in the template.
+    # NOTE ON SELECTORS, because three were tried and only one works:
     #
-    # Jinja could not do this reliably. `v | floor` is not a filter ("No filter
-    # named 'floor'"), bare floor() is not a global either (HA exposes it via
-    # FloorExtension, a statement extension), and hand-rolled log2 arithmetic
-    # disagreed with struct.pack("<f") near powers of two. The container ships
-    # python3, where it is one exact call.
+    # A `{{ }}` template inside the command *string*. This flips shell_command
+    # from create_subprocess_shell to create_subprocess_exec with shell=False
+    # (components/shell_command/services.py), so `b=$(...)` becomes argv[0] and
+    # the call dies with "Permission denied: ''". Once a command contains a
+    # template, no shell syntax is allowed in it at all -- no $(), no pipes.
     #
-    # The template therefore contains no `set` and only one `{{ }}`: a
-    # statement (`{% set %}`) at the top of a shell_command is not visible to
-    # later `{{ }}` blocks, which failed with "'t' is undefined" only once the
-    # automation ran. The value is inlined where it is used, and the range
-    # check is done in python so there is a single place that can reject input.
+    # Jinja arithmetic to build the frame. `v | floor` is not a filter, and
+    # bare floor() is not a global either (HA exposes it through
+    # FloorExtension, a statement extension), so both fail at render time.
+    #
+    # So: the command stays template-free shell, and the temperature arrives as
+    # $1 from the automation's `data:`. The float->hex->send happens in a
+    # single python call, so only one process is spawned and shlex never has to
+    # survive a `;`.
     vaillant_push_room_temp = ''
-            b=$(python3 -c 'import struct,sys
+            python3 -c 'import socket,struct,sys
       try:
           t = float(sys.argv[1])
       except (TypeError, ValueError):
+          print("vaillant_push_room_temp: reading is not a number", file=sys.stderr)
           sys.exit(1)
       if not -40 <= t <= 60:
+          print("vaillant_push_room_temp: reading out of range: %r" % (t,), file=sys.stderr)
           sys.exit(1)
-      print(struct.pack("<f", t).hex())' "{{ states('sensor.ventilation_unit_extract_temperature') | float('nan') }}") || {
-              echo "vaillant_push_room_temp: no usable room temperature" >&2
-              exit 1
-            }
-            # nc exits 0 even when ebusd replies with an error, so the reply is
-            # checked rather than the exit status: a successful write answers 02 00 0a.
-            r=$(printf 'hex 15b5240a06010a010f00%s\n' "$b" | nc -w 3 127.0.0.1 8888)
-            case "$r" in
-              02000a*) exit 0 ;;
-              *) echo "vaillant_push_room_temp: unexpected reply '$r' for $b" >&2; exit 1 ;;
-            esac
+      frame = "hex 15b5240a06010a010f00" + struct.pack("<f", t).hex() + "\n"
+      s = socket.create_connection(("127.0.0.1", 8888), timeout=3)
+      s.sendall(frame.encode())
+      reply = s.recv(64).decode(errors="replace").strip()
+      s.close()
+      if not reply.startswith("02000a"):
+          print("vaillant_push_room_temp: ebusd replied %r" % (reply,), file=sys.stderr)
+          sys.exit(1)' "$1"
     '';
   };
 }
