@@ -306,8 +306,13 @@
     # $1 from the automation's `data:`. The float->hex->send happens in a
     # single python call, so only one process is spawned and shlex never has to
     # survive a `;`.
+    #
+    # The first line must start at column 0. Nix strips the closing `''`
+    # indentation from every line, so a body indented deeper than its
+    # terminator keeps that indentation -- and shell_command splits on the
+    # first space, making prog `''` and failing with "Permission denied: ''".
     vaillant_push_room_temp = ''
-            python3 -c 'import socket,struct,sys
+      python3 -c 'import socket,struct,sys
       try:
           t = float(sys.argv[1])
       except (TypeError, ValueError):
