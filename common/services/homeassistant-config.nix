@@ -290,49 +290,24 @@
   # automation), and configuration.yaml is generated here, so it is declared
   # as an option and rendered by homeassistant.nix like `template:` already is.
   config.my.hassShellCommands = {
-    vaillant_push_room_temp = let
-      # jinja -> 32-bit LE IEEE-754 hex. HA templates have no struct.pack, so
-      # the bits are assembled by hand: sign, 8-bit biased exponent, 23-bit
-      # mantissa.
-      #
-      # `floor` is a *function* in HA's Jinja environment, not a filter --
-      # `v | floor` fails at runtime with "No filter named 'floor' found", and
-      # because shell_command renders its template lazily the failure only
-      # shows up in the log when the automation runs, never at startup.
-      #
-      # The mantissa is rounded, not truncated: truncating loses the low bit
-      # and reads up to 5e-7 low. Rounding can reach 2**23 on inputs just
-      # under a power of two, which would overflow into the exponent, so that
-      # one case is handled explicitly. Verified against struct.pack('<f', x)
-      # for 18 inputs including the carry boundary (7.999999, 15.9999, ...).
-      toHex = ''
-        {%- set t = states('sensor.ventilation_unit_extract_temperature') | float(none) -%}
-        {%- if t is none or t < -40 or t > 60 -%}
-          {%- set bytes = 'unavailable' -%}
-        {%- elif t == 0 -%}
-          {%- set bytes = '00000000' -%}
-        {%- else -%}
-          {%- set sign = 1 if t < 0 else 0 -%}
-          {%- set v = t | abs -%}
-          {%- set e = floor(log(v, 2)) | int -%}
-          {%- set m = (((v / (2.0 ** e)) - 1.0) * (2.0 ** 23)) | round | int -%}
-          {%- if m >= (2 ** 23) -%}
-            {%- set m = m - (2 ** 23) -%}
-            {%- set e = e + 1 -%}
-          {%- endif -%}
-          {%- set bits = (sign * (2 ** 31)) + ((e + 127) * (2 ** 23)) + m -%}
-          {%- set bytes = '%02x%02x%02x%02x' | format(
-                bits % 256, (bits // 256) % 256,
-                (bits // 65536) % 256, (bits // 16777216) % 256) -%}
-        {%- endif -%}
-        {{ bytes }}
-      '';
-    in ''
-      b=$(echo "${toHex}")
-      if [ "$b" = "unavailable" ]; then
+    # The IEEE-754 conversion happens in python3, not in the template.
+    #
+    # Doing it in Jinja was the first attempt and failed twice in ways that are
+    # only visible when the automation actually runs, because shell_command
+    # renders its template lazily: `v | floor` is not a filter ("No filter
+    # named 'floor'"), and bare `floor()` is not a global either -- HA exposes
+    # it through FloorExtension, which is a statement extension. Hand-rolling
+    # sign/exponent/mantissa from log2 also silently disagreed with
+    # struct.pack on values near powers of two. The container already ships
+    # python3, where the conversion is one exact call, so the template only
+    # has to pass a number through.
+    vaillant_push_room_temp = ''
+      {%- set t = states('sensor.ventilation_unit_extract_temperature') | float(none) -%}
+      {%- if t is none or t < -40 or t > 60 -%}
         echo "vaillant_push_room_temp: no usable room temperature" >&2
         exit 1
-      fi
+      {%- endif -%}
+      b=$(python3 -c 'import struct,sys; print(struct.pack("<f", float(sys.argv[1])).hex())' "{{ t }}")
       # nc exits 0 even when ebusd replies with an error, so the reply is
       # checked rather than the exit status: a successful write answers 02 00 0a.
       r=$(printf 'hex 15b5240a06010a010f00%s\n' "$b" | nc -w 3 127.0.0.1 8888)
