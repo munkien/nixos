@@ -22,6 +22,15 @@
     '';
   };
 
+  options.my.hassShellCommands = lib.mkOption {
+    type = lib.types.attrsOf lib.types.str;
+    default = {};
+    description = ''
+      Home Assistant `shell_command:` entries (name -> command). Rendered to
+      configuration.yaml by homeassistant.nix alongside `template:`.
+    '';
+  };
+
   config.my.hassTemplateSensors = let
     # Entity ids of the statistics sensors created alongside these templates.
     # The statistics integration computes the 24h window; templates only do
@@ -249,5 +258,75 @@
         ];
       }
     ];
+  };
+
+  # Push a room temperature into the VRC 720 as if it came from a VR 92 remote.
+  #
+  # Background, because none of this is guessable from the frame alone:
+  # ebusd runs as master 30 (paired with slave 35, Vaillant's Remote 1) and
+  # answers the 720's identification request for a `VR_92`, see
+  # services/ebusd.nix. Once the 720's zone 1 is assigned to Remote 1
+  # (`Z1RoomZoneMapping = VR91_1` in ebusd's CSV wording -- the VR 92 reports
+  # the same label) it regulates on the temperature register below rather than
+  # on its own internal sensor.
+  #
+  # The frame. `15` destination (the 720), `b5 24` command, `0a` frame length,
+  # then `06 01` opcode, `0a` group, `01` remote instance (Remote 1),
+  # `0f 00` register, `04` payload length, and finally the temperature as a
+  # 32-bit little-endian IEEE-754 float. ACK is `02 00 0a`.
+  #
+  # Deliberately NOT `ebusd/global/hex`: no such MQTT command topic exists.
+  # mqtthandler.cpp only accepts a final topic segment of `set`, `get` or
+  # `list`, and silently drops anything else, so an automation publishing
+  # there would do nothing and report no error. Neither does ebusd expose a
+  # writable message definition for register 0f, so `.../set` cannot reach it
+  # either. The only two routes are the `ebusctl hex` command and the raw
+  # command port, so this shells out to the port over nc from inside the
+  # container: ebusd publishes on the host netns so 127.0.0.1:8888 is
+  # reachable, and the HA image has no ebusctl.
+  #
+  # A shell_command has to be declared somewhere HA reads at startup. It cannot
+  # live in automations.yaml (a shell_command is a top-level key, not an
+  # automation), and configuration.yaml is generated here, so it is declared
+  # as an option and rendered by homeassistant.nix like `template:` already is.
+  config.my.hassShellCommands = {
+    vaillant_push_room_temp = let
+      # jinja -> 32-bit LE IEEE-754 hex. HA templates have no struct.pack, so
+      # the bits are assembled by hand: sign, 8-bit biased exponent, 23-bit
+      # mantissa. Every literal that must stay a float is written as one
+      # (2.0/1.0), because Jinja returns an int from `2 ** e` otherwise and the
+      # mantissa subtraction silently loses the fraction.
+      toHex = ''
+        {%- set t = states('sensor.ventilation_unit_extract_temperature') | float(none) -%}
+        {%- if t is none or t < -40 or t > 60 -%}
+          {%- set bytes = 'unavailable' -%}
+        {%- elif t == 0 -%}
+          {%- set bytes = '00000000' -%}
+        {%- else -%}
+          {%- set sign = 1 if t < 0 else 0 -%}
+          {%- set v = t | abs -%}
+          {%- set e = (log(v, 2) | floor) | int -%}
+          {%- set m = (((v / (2.0 ** e)) - 1.0) * (2.0 ** 23)) | round | int -%}
+          {%- set bits = (sign * (2 ** 31)) + ((e + 127) * (2 ** 23)) + m -%}
+          {%- set bytes = '%02x%02x%02x%02x' | format(
+                bits % 256, (bits // 256) % 256,
+                (bits // 65536) % 256, (bits // 16777216) % 256) -%}
+        {%- endif -%}
+        {{ bytes }}
+      '';
+    in ''
+      b=$(echo "${toHex}")
+      if [ "$b" = "unavailable" ]; then
+        echo "vaillant_push_room_temp: no usable room temperature" >&2
+        exit 1
+      fi
+      # nc exits 0 even when ebusd replies with an error, so the reply is
+      # checked rather than the exit status: a successful write answers 02 00 0a.
+      r=$(printf 'hex 15b5240a06010a010f00%s\n' "$b" | nc -w 3 127.0.0.1 8888)
+      case "$r" in
+        02000a*) exit 0 ;;
+        *) echo "vaillant_push_room_temp: unexpected reply '$r' for $b" >&2; exit 1 ;;
+      esac
+    '';
   };
 }

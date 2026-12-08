@@ -52,6 +52,13 @@
     inherit (config.my.hassTemplateSensors) template;
   };
 
+  # shell_command: is its own top-level key, not part of template:. Rendered
+  # separately and spliced in below so it does not have to be appended to the
+  # heredoc by hand.
+  hassShellCommandYaml = (pkgs.formats.yaml {}).generate "hass-shell-command.yaml" {
+    shell_command = config.my.hassShellCommands;
+  };
+
   hassYaml = pkgs.runCommand "configuration.yaml" {} ''
     {
       cat <<'HEADER'
@@ -68,6 +75,7 @@
       # Skip the generated file's own `%YAML 1.1` and `---` lines: the block is
       # being spliced into an existing document, not starting a new one.
       tail -n +3 ${hassTemplateYaml}
+      tail -n +3 ${hassShellCommandYaml}
     } > $out
   '';
 in {
