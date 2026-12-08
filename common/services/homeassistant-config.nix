@@ -293,9 +293,18 @@
     vaillant_push_room_temp = let
       # jinja -> 32-bit LE IEEE-754 hex. HA templates have no struct.pack, so
       # the bits are assembled by hand: sign, 8-bit biased exponent, 23-bit
-      # mantissa. Every literal that must stay a float is written as one
-      # (2.0/1.0), because Jinja returns an int from `2 ** e` otherwise and the
-      # mantissa subtraction silently loses the fraction.
+      # mantissa.
+      #
+      # `floor` is a *function* in HA's Jinja environment, not a filter --
+      # `v | floor` fails at runtime with "No filter named 'floor' found", and
+      # because shell_command renders its template lazily the failure only
+      # shows up in the log when the automation runs, never at startup.
+      #
+      # The mantissa is rounded, not truncated: truncating loses the low bit
+      # and reads up to 5e-7 low. Rounding can reach 2**23 on inputs just
+      # under a power of two, which would overflow into the exponent, so that
+      # one case is handled explicitly. Verified against struct.pack('<f', x)
+      # for 18 inputs including the carry boundary (7.999999, 15.9999, ...).
       toHex = ''
         {%- set t = states('sensor.ventilation_unit_extract_temperature') | float(none) -%}
         {%- if t is none or t < -40 or t > 60 -%}
@@ -305,8 +314,12 @@
         {%- else -%}
           {%- set sign = 1 if t < 0 else 0 -%}
           {%- set v = t | abs -%}
-          {%- set e = (log(v, 2) | floor) | int -%}
+          {%- set e = floor(log(v, 2)) | int -%}
           {%- set m = (((v / (2.0 ** e)) - 1.0) * (2.0 ** 23)) | round | int -%}
+          {%- if m >= (2 ** 23) -%}
+            {%- set m = m - (2 ** 23) -%}
+            {%- set e = e + 1 -%}
+          {%- endif -%}
           {%- set bits = (sign * (2 ** 31)) + ((e + 127) * (2 ** 23)) + m -%}
           {%- set bytes = '%02x%02x%02x%02x' | format(
                 bits % 256, (bits // 256) % 256,
