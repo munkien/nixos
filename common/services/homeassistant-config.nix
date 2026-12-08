@@ -292,29 +292,36 @@
   config.my.hassShellCommands = {
     # The IEEE-754 conversion happens in python3, not in the template.
     #
-    # Doing it in Jinja was the first attempt and failed twice in ways that are
-    # only visible when the automation actually runs, because shell_command
-    # renders its template lazily: `v | floor` is not a filter ("No filter
-    # named 'floor'"), and bare `floor()` is not a global either -- HA exposes
-    # it through FloorExtension, which is a statement extension. Hand-rolling
-    # sign/exponent/mantissa from log2 also silently disagreed with
-    # struct.pack on values near powers of two. The container already ships
-    # python3, where the conversion is one exact call, so the template only
-    # has to pass a number through.
+    # Jinja could not do this reliably. `v | floor` is not a filter ("No filter
+    # named 'floor'"), bare floor() is not a global either (HA exposes it via
+    # FloorExtension, a statement extension), and hand-rolled log2 arithmetic
+    # disagreed with struct.pack("<f") near powers of two. The container ships
+    # python3, where it is one exact call.
+    #
+    # The template therefore contains no `set` and only one `{{ }}`: a
+    # statement (`{% set %}`) at the top of a shell_command is not visible to
+    # later `{{ }}` blocks, which failed with "'t' is undefined" only once the
+    # automation ran. The value is inlined where it is used, and the range
+    # check is done in python so there is a single place that can reject input.
     vaillant_push_room_temp = ''
-      {%- set t = states('sensor.ventilation_unit_extract_temperature') | float(none) -%}
-      {%- if t is none or t < -40 or t > 60 -%}
-        echo "vaillant_push_room_temp: no usable room temperature" >&2
-        exit 1
-      {%- endif -%}
-      b=$(python3 -c 'import struct,sys; print(struct.pack("<f", float(sys.argv[1])).hex())' "{{ t }}")
-      # nc exits 0 even when ebusd replies with an error, so the reply is
-      # checked rather than the exit status: a successful write answers 02 00 0a.
-      r=$(printf 'hex 15b5240a06010a010f00%s\n' "$b" | nc -w 3 127.0.0.1 8888)
-      case "$r" in
-        02000a*) exit 0 ;;
-        *) echo "vaillant_push_room_temp: unexpected reply '$r' for $b" >&2; exit 1 ;;
-      esac
+            b=$(python3 -c 'import struct,sys
+      try:
+          t = float(sys.argv[1])
+      except (TypeError, ValueError):
+          sys.exit(1)
+      if not -40 <= t <= 60:
+          sys.exit(1)
+      print(struct.pack("<f", t).hex())' "{{ states('sensor.ventilation_unit_extract_temperature') | float('nan') }}") || {
+              echo "vaillant_push_room_temp: no usable room temperature" >&2
+              exit 1
+            }
+            # nc exits 0 even when ebusd replies with an error, so the reply is
+            # checked rather than the exit status: a successful write answers 02 00 0a.
+            r=$(printf 'hex 15b5240a06010a010f00%s\n' "$b" | nc -w 3 127.0.0.1 8888)
+            case "$r" in
+              02000a*) exit 0 ;;
+              *) echo "vaillant_push_room_temp: unexpected reply '$r' for $b" >&2; exit 1 ;;
+            esac
     '';
   };
 }
