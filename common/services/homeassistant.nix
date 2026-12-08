@@ -71,6 +71,14 @@
     frontend:
       themes: !include_dir_merge_named themes
 
+    # Without this line no automation from automations.yaml is loaded at all.
+    # The UI writes automations there, and any automation created in the UI
+    # silently never fires -- the four pre-existing automations look active
+    # only because they were migrated into .storage as `restored: True`
+    # before this file took over /config/configuration.yaml. Anything added to
+    # automations.yaml after that point needs this include to run.
+    automation: !include automations.yaml
+
     HEADER
       # Skip the generated file's own `%YAML 1.1` and `---` lines: the block is
       # being spliced into an existing document, not starting a new one.
