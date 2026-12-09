@@ -19,6 +19,9 @@ lib.mkIf (osConfig.my.desktop.enable && osConfig.my.user.developer.enable) {
     inputs.antigravity-nix.packages.${pkgs.system}.google-antigravity-no-fhs
     code-cursor
     mqttx
+    # API client (Postman/Insomnia alternative). The GUI ships a .desktop
+    # entry in share/applications, so it also shows up in the launcher.
+    bruno
     claude-code
     opencode
     # .desktop entry, icon and MIME handler for Claude Desktop. Installed per
