@@ -1,9 +1,17 @@
 {lib, ...}: let
   # Camera defaults, so the three cameras do not repeat the same four settings.
+  #
+  # detect resolution is 1280x720, not the 1920x1080 these cameras capture.
+  # Detection runs on the CPU here (the cpu detector, ~20-25 ms/frame for the
+  # three cameras together) and inference cost scales with pixels, so full-HD
+  # detection was spending roughly 2.25x the CPU for no accuracy gain at these
+  # object sizes -- frigate's own guidance is 720p for detection. Recording and
+  # snapshots are unaffected: they use the stream at full resolution, and
+  # `detect` is a separate post-decode scale.
   cameraDefaults = {
     detect = {
-      width = 1920;
-      height = 1080;
+      width = 1280;
+      height = 720;
       fps = 5;
     };
     objects.track = ["person" "car" "dog"];
@@ -57,7 +65,19 @@ in {
     # and silently falls back to defaults, so no stream is served over
     # rtsp://127.0.0.1:8554/attic1. Reproduced and confirmed fixed by running
     # go2rtc against the generated file with and without the quotes.
-    go2rtc.streams.attic1 = "\"${secret "FRIGATE_ATTIC1_PATH"}\"";
+    #
+    # All three cameras get a restream. Without an entry a camera has no
+    # go2rtc stream at all, so HA falls back to Frigate's HLS for live views --
+    # slow to first frame and more CPU, which is the opposite of what the CPU
+    # detector needs. Only attic1 was declared originally.
+    #
+    # driveway's URL is assembled from the three parts the env file already
+    # provides, because it never had a single-path variable.
+    go2rtc.streams = {
+      attic1 = "\"${secret "FRIGATE_ATTIC1_PATH"}\"";
+      driveway = "\"rtsp://{FRIGATE_DRIVEWAY_USER}:{FRIGATE_DRIVEWAY_PASS}@{FRIGATE_DRIVEWAY_IP}:554/live/ch00_0\"";
+      garage = "\"${secret "FRIGATE_GARAGE_PATH"}\"";
+    };
 
     detect.enabled = true;
     snapshots.enabled = true;
