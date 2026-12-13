@@ -57,24 +57,6 @@
       tries = 3;
     };
 
-    # bootCounting.enable = false is NOT enough on its own. nixpkgs only uses it
-    # to set systemd-boot's own "bootCounting" flag and to stop new entries being
-    # written with counters; the systemd-bless-boot.service unit is still emitted
-    # by systemd whenever the package ships a bootloader:
-    #
-    #   systemd.services.systemd-bless-boot = lib.mkIf cfg.package.withBootloader { ... };
-    #
-    # So the unit keeps existing and keeps running `systemd-bless-boot good`. With
-    # a comin-pruned entry behind LoaderBootCountPath that command exits 1, the
-    # unit lands in "failed", and switch-to-configuration's final scan for failed
-    # units makes every switch exit 4 with
-    # "the following units failed: systemd-bless-boot.service".
-    #
-    # Disabling the unit outright is the only config-level way to stop that, and
-    # it is correct here: with no boot counters there is nothing for it to
-    # bless or un-bless. Rollback is by picking an entry from the boot menu.
-    systemd.services.systemd-bless-boot.enable = false;
-
     # Early-Boot & Persistence
     initrd = {
       availableKernelModules = ["nvme" "xhci_pci" "usbhid"];
@@ -100,4 +82,22 @@
       "udev.log_level=3"
     ];
   };
+
+  # bootCounting.enable = false is NOT enough on its own. nixpkgs only uses it
+  # to set systemd-boot's own "bootCounting" flag and to stop new entries being
+  # written with counters; the systemd-bless-boot.service unit is still emitted
+  # by systemd whenever the package ships a bootloader:
+  #
+  #   systemd.services.systemd-bless-boot = lib.mkIf cfg.package.withBootloader { ... };
+  #
+  # So the unit keeps existing and keeps running `systemd-bless-boot good`. With
+  # a comin-pruned entry behind LoaderBootCountPath that command exits 1, the
+  # unit lands in "failed", and switch-to-configuration's final scan for failed
+  # units makes every switch exit 4 with
+  # "the following units failed: systemd-bless-boot.service".
+  #
+  # Disabling the unit outright is the only config-level way to stop that, and
+  # it is correct here: with no boot counters there is nothing for it to
+  # bless or un-bless. Rollback is by picking an entry from the boot menu.
+  systemd.services.systemd-bless-boot.enable = false;
 }
