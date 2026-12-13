@@ -18,8 +18,9 @@
       "vscodium"
       "discord"
       "steam"
-      "lutris"
-      "heroic"
+      # lutris and heroic are started by hand: autostarting yet more
+      # Electron/CEF apps added to the memory pressure behind the
+      # 2026-12-13 freeze.
     ];
   };
 

@@ -2,6 +2,7 @@
   lib,
   config,
   inputs,
+  pkgs,
   ...
 }: {
   imports = [
@@ -73,6 +74,22 @@
       GIT_TERMINAL_PROMPT = "0";
       GIT_ASKPASS = "/bin/true";
     };
+  };
+
+  # `comin desktop` logs `level=error msg="unexpected type *protobuf.Event_…"`
+  # for every agent event it has no notification for (Fetched, Log, …), so
+  # dozens of times per minute. Still unhandled upstream, it has no log-level
+  # option, and LogFilterPatterns= does not work in user services, so drop
+  # those lines from its stderr. Everything else still reaches the journal.
+  systemd.user.services.comin-desktop = lib.mkIf config.services.comin.desktop.enable {
+    serviceConfig.ExecStart = let
+      cfg = config.services.comin;
+    in
+      lib.mkForce (pkgs.writeShellScript "comin-desktop" ''
+        set -o pipefail
+        ${lib.getExe cfg.package} desktop --title ${lib.escapeShellArg cfg.desktop.title} 2>&1 \
+          | ${lib.getExe pkgs.gnugrep} --line-buffered -v 'unexpected type'
+      '');
   };
 
   services.comin = {

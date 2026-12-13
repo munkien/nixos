@@ -13,6 +13,16 @@ in {
     priority = 100;
   };
 
+  # The kernel defaults assume swap on disk. zram swap is cheap, so push cold
+  # pages out early and one at a time, rather than waiting until RAM is full and
+  # thrashing (the 2026-12-13 freeze). Values follow Fedora and Pop!_OS.
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
+    "vm.watermark_boost_factor" = 0;
+    "vm.watermark_scale_factor" = 125;
+  };
+
   # File System
   fileSystems = {
     # BOOT
