@@ -102,27 +102,20 @@ in {
   # ssh-add was being run where ksshaskpass is unable to appear, and its
   # failure was hidden by `2>/dev/null || true`.
   #
-  # Plasma reads ~/.config/plasma-workspace/env/*.sh at session start, inside
-  # the graphical session, where ksshaskpass and the portal are both live. That
-  # is the only context in which a passphrase dialog can actually be shown.
+  # A ~/.config/plasma-workspace/env/*.sh hook was tried next and is no better:
+  # Plasma sources those BEFORE the compositor starts, so ksshaskpass found no
+  # display and aborted on every login (SIGABRT coredump in Qt's
+  # init_platform); the key only arrived 2 minutes later via the timer.
   #
-  # Skipped when the agent already holds a key, so a re-login inside the 24h
-  # lifetime does not prompt again.
-  home.file.".config/plasma-workspace/env/ssh-add.sh" = lib.mkIf sshKeyAutoLoadEnabled {
-    executable = true;
-    text = ''
-      # Added by modules/home/ssh.nix. Runs at Plasma session start.
-      ${addKeysScript}
-    '';
-  };
-
-  # The login hook alone is not enough: the agent drops the key after
-  # `defaultMaximumIdentityLifetime` (86400s), and a session that outlives that
-  # -- a laptop left suspended across the deadline, an uptime past 24h -- ends up
-  # with an empty agent and no further prompt, which is the original bug with a
-  # longer fuse. Re-running the same idempotent script every 12h means the key is
-  # refreshed before it expires, and the ksshaskpass dialog appears then rather
-  # than leaving ssh to fail mid-task.
+  # So the service below is pulled in by graphical-session.target instead. By
+  # then Plasma has imported WAYLAND_DISPLAY/DISPLAY into the user manager and
+  # the dialog can appear. The script skips keys already in the agent, so a
+  # re-login inside the 24h lifetime does not prompt again.
+  #
+  # The timer re-runs the same idempotent script every 12h, refreshing the key
+  # before `defaultMaximumIdentityLifetime` (86400s) expires it -- a machine
+  # left suspended across the deadline, an uptime past 24h -- so the dialog
+  # appears then rather than ssh failing mid-task.
   systemd.user.services.ssh-add-keys = lib.mkIf sshKeyAutoLoadEnabled {
     Unit = {
       Description = "Load passphrase-protected SSH keys into the agent";
@@ -134,12 +127,12 @@ in {
     };
     Service = {
       Type = "oneshot";
-      Environment = [
-        "SSH_AUTH_SOCK=%t/ssh-agent"
-        "DISPLAY=:0"
-      ];
+      # DISPLAY/WAYLAND_DISPLAY come from the user manager's environment,
+      # which Plasma populates at session start.
+      Environment = ["SSH_AUTH_SOCK=%t/ssh-agent"];
       ExecStart = "${pkgs.writeShellScript "ssh-add-keys" addKeysScript}";
     };
+    Install.WantedBy = ["graphical-session.target"];
   };
 
   systemd.user.timers.ssh-add-keys = lib.mkIf sshKeyAutoLoadEnabled {

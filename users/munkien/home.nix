@@ -1,4 +1,5 @@
 {
+  config,
   pkgs,
   lib,
   inputs,
@@ -107,15 +108,35 @@
 
   programs.plasma.workspace = lib.mkIf osConfig.my.desktop.enable {
     lookAndFeel = "breeze-dark";
-    wallpaper = ./default-wallpaper.jpg;
+    # Not `./default-wallpaper.jpg` directly: that resolves to a path inside the
+    # flake's own store copy, which changes with every commit and is then
+    # garbage-collected by nh-clean, leaving Plasma pointing at a missing file
+    # ("unknown wallpaper provider type", default wallpaper shown).
+    wallpaper = "${config.home.homeDirectory}/.local/share/wallpapers/default-wallpaper.jpg";
+  };
+
+  home.file.".local/share/wallpapers/default-wallpaper.jpg" = lib.mkIf osConfig.my.desktop.enable {
+    source = ./default-wallpaper.jpg;
   };
 
   services.flatpak.packages = lib.mkIf osConfig.my.desktop.enable [
+    # Games
     "net.openra.OpenRA"
     "com.play0ad.zeroad"
     "com.remnantsoftheprecursors.ROTP"
     "info.beyondallreason.bar"
     "com.revolutionarygamesstudio.ThriveLauncher"
+    "com.endlessnetwork.frogsquash"
+    # Apps (installed by hand until 2026-12-13, now declared)
+    "com.daniel15.wcc"
+    "com.github.tchx84.Flatseal"
+    "com.google.Chrome"
+    "com.rafaelmardojai.Blanket"
+    "io.github.ilya_zlobintsev.LACT"
+    "io.github.pwr_solaar.solaar"
+    "org.gimp.GIMP"
+    "org.kde.kalm"
+    "org.upnproutercontrol.UPnPRouterControl"
   ];
 
   xdg = lib.mkIf osConfig.my.desktop.enable {

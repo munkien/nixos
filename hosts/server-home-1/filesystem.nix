@@ -82,7 +82,10 @@ in {
   ];
 
   # Enable automatic scrub of bcachefs pool
+  # `enable` is required: fileSystems/interval alone do nothing, and for months
+  # no scrub timer existed on either host.
   services.bcachefs.autoScrub = {
+    enable = true;
     fileSystems = ["/mnt/bcachefs"];
     interval = "weekly";
   };

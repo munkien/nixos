@@ -16,6 +16,12 @@ in {
       };
       libinput.enable = true;
 
+      # Apps are installed per user by nix-flatpak (modules/home/flatpak.nix),
+      # but without the system service there is no `flatpak` CLI and no
+      # org.freedesktop.Flatpak.SystemHelper, so Discover logged "not
+      # activatable" on every login and could not list or update flatpaks.
+      flatpak.enable = true;
+
       # Display & Desktop Manager
       displayManager.sddm = {
         enable = true;
