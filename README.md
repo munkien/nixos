@@ -66,6 +66,7 @@ Everything else is opt-in per host:
 | Boot-health gate | `my.healthCheck.enable` |
 | Container access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
+| Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |
 | Graphical autostart (user-scoped) | `my.user.autostart = [ ... ]` |
 | `nh` wrapper with a local checkout | `my.flakeDir = "/path/to/checkout"` |
 | The `munkien` user + Home Manager | importing `users/munkien` |
@@ -129,6 +130,7 @@ We declare custom fleet-wide flags in `modules/nixos/profile.nix` within the `my
 - `my.desktop.enable`: Toggles desktop environments, display managers, graphic stacks, and graphical applications.
 - `my.gaming.enable`: Activates gaming optimizations, Steam, GameMode, and GameScope.
 - `my.user.developer.enable`: Toggles user-scoped developer tooling (Home Manager).
+- `my.user.paseo.enable`: Runs the Paseo daemon as a user service in the login session.
 - `my.user.autostart`: List of applications to autostart in the graphical session.
 
 ### NixOS to Home Manager State Bridging

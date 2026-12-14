@@ -43,6 +43,8 @@
     user = {
       developer.enable = lib.mkEnableOption "Enable various developer tools";
 
+      paseo.enable = lib.mkEnableOption "Run the Paseo daemon in the user's login session";
+
       autostart = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [];

@@ -22,6 +22,11 @@
     healthCheck.enable = true;
     flakeDir = "/home/munkien/nixos";
 
+    # Start the Paseo daemon with the login session instead of launching
+    # `nix run github:getpaseo/paseo` by hand. The service is defined in
+    # modules/home/paseo.nix; the package is pinned as a flake input.
+    user.paseo.enable = true;
+
     # Torrent traffic only. The tunnel installs no default route (table = "off")
     # and traffic is steered by uid, so Tailscale and normal desktop traffic are
     # unaffected. See modules/nixos/proton-vpn.nix.

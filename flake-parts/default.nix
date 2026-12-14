@@ -113,6 +113,12 @@ in {
       url = "git+https://codeberg.org/ewrogers/nixi";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Paseo ships the daemon as a buildNpmPackage whose npmDepsHash is generated
+    # against its own nixpkgs. Deliberately *not* following the fleet's nixpkgs:
+    # a different fetchNpmDeps revision can change the hash, which would turn
+    # `nix run github:getpaseo/paseo` (known to build) into a rebuild against an
+    # untested tree. The cost is one extra nixpkgs node in flake.lock.
+    paseo.url = "github:getpaseo/paseo";
   };
 
   # Strip only the platforms that cannot run the flake-file check; the rest keep
