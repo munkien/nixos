@@ -43,7 +43,28 @@
     user = {
       developer.enable = lib.mkEnableOption "Enable various developer tools";
 
-      paseo.enable = lib.mkEnableOption "Run the Paseo daemon in the user's login session";
+      paseo = lib.mkOption {
+        type = lib.types.submodule {
+          options = {
+            enable = lib.mkEnableOption "Run the Paseo daemon in the user's login session";
+
+            listen = lib.mkOption {
+              type = lib.types.str;
+              default = "127.0.0.1:6767";
+              example = "0.0.0.0:6767";
+              description = "Address and port the Paseo daemon listens on (PASEO_LISTEN).";
+            };
+
+            hostnames = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [];
+              example = ["paseo.example.com" ".lan"];
+              description = "Extra Host header names accepted by the Paseo daemon (PASEO_HOSTNAMES). IPs and localhost are always accepted.";
+            };
+          };
+        };
+        default = {};
+      };
 
       autostart = lib.mkOption {
         type = lib.types.listOf lib.types.str;

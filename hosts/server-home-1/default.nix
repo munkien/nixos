@@ -53,7 +53,18 @@
     # Run the Paseo daemon as a user service (defined in modules/home/paseo.nix).
     # The server is headless, so no login session opens at boot; linger below
     # starts the user manager at boot and keeps it running without a login.
-    user.paseo.enable = true;
+    # Bind to all interfaces so LAN/Tailscale clients can reach it directly; the
+    # firewall only opens 6767 on this host's trusted networks, and named hosts
+    # must be in the daemon's Host allowlist.
+    user.paseo = {
+      enable = true;
+      listen = "0.0.0.0:6767";
+      hostnames = [
+        "server-home-1"
+        "server-home-1.local"
+        "server-home-1.home.arpa"
+      ];
+    };
 
     # How each service is reachable. This is the single place exposure is
     # declared; the service modules hold only configuration.
@@ -82,6 +93,7 @@
       };
 
       # --- LAN only ---
+      paseo.ports = [6767];
       gatus.ports = [8080];
       authelia.ports = [9091]; # HTTP only; 9091 is not a UDP service
       mosquitto.ports = [1883];

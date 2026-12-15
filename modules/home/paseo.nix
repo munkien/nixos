@@ -30,7 +30,15 @@ in
         # Paseo keeps agents, worktrees and its database under $PASEO_HOME.
         # ~/.paseo is on the persistent home mount, not the tmpfs root, so the
         # daemon survives reboots without an extra preservation rule.
-        Environment = ["PASEO_HOME=${config.home.homeDirectory}/.paseo"];
+        # The listen address and host allowlist default to loopback; hosts that
+        # need direct LAN/Tailscale access opt in via my.user.paseo.
+        Environment =
+          [
+            "PASEO_HOME=${config.home.homeDirectory}/.paseo"
+            "PASEO_LISTEN=${osConfig.my.user.paseo.listen}"
+          ]
+          ++ lib.optional (osConfig.my.user.paseo.hostnames != [])
+          "PASEO_HOSTNAMES=${lib.concatStringsSep "," osConfig.my.user.paseo.hostnames}";
         # `paseo daemon run` is upstream's foreground deployment command. Unlike
         # invoking paseo-server directly, it notices a daemon that is already
         # running (for example one the desktop app spawned) and exits 0 instead
