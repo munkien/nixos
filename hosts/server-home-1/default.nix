@@ -50,6 +50,11 @@
     containers.user = "munkien";
     flakeDir = "/home/munkien/nixos";
 
+    # Run the Paseo daemon as a user service (defined in modules/home/paseo.nix).
+    # The server is headless, so no login session opens at boot; linger below
+    # starts the user manager at boot and keeps it running without a login.
+    user.paseo.enable = true;
+
     # How each service is reachable. This is the single place exposure is
     # declared; the service modules hold only configuration.
     #
@@ -107,6 +112,10 @@
   };
 
   services.comin.enable = true;
+
+  # Keep the systemd user manager alive without a login session, so the Paseo
+  # user service starts at boot instead of waiting for an SSH login.
+  users.users.munkien.linger = true;
 
   hardware = {
     facter = {
