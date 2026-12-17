@@ -77,6 +77,17 @@ in {
       depends = ["/mnt/bcachefs"];
     };
 
+    # /home is already persistent on @home, so /persist/home/munkien must be
+    # the same directory rather than a second, divergent copy. Bind the real
+    # home onto the /persist path; preservation rules for subdirectories under
+    # /home/munkien were removed because they are what created the split view.
+    "/persist/home/munkien" = {
+      device = "/home/munkien";
+      fsType = "none";
+      options = ["bind"];
+      depends = ["/home" "/persist"];
+    };
+
     "/nix" = {
       device = "/mnt/bcachefs/@nix";
       fsType = "none";

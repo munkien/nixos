@@ -125,6 +125,21 @@
 
   services.comin.enable = true;
 
+  # This host has no persistent @home subvolume: /home is on the tmpfs root.
+  # Preserve the whole home directory so /home/munkien IS /persist/home/munkien
+  # (preservation bind-mounts the latter onto the former), instead of keeping
+  # only a few subdirectories in a separate /persist tree.
+  preservation.preserveAt."/persist" = {
+    directories = [
+      {
+        directory = "/home/munkien";
+        user = "munkien";
+        group = "users";
+        mode = "0700";
+      }
+    ];
+  };
+
   # Keep the systemd user manager alive without a login session, so the Paseo
   # user service starts at boot instead of waiting for an SSH login.
   users.users.munkien.linger = true;
