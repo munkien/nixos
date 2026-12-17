@@ -5,6 +5,11 @@
 }: {
   systemd.tmpfiles.rules = [
     "d /persist/ollama 0777 root root -"
+    "d /persist/ollama/models 0775 ollama ollama -"
+    # Models live on /persist and must belong to the static ollama user. Files
+    # created under an older UID mapping (now nscd) made ollama.service fail
+    # with permission denied on manifests/ and every switch exit with status 4.
+    "Z /persist/ollama/models - ollama ollama -"
   ];
 
   services.ollama = {
