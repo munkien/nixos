@@ -59,7 +59,7 @@ belongs to every host, because scoping it away removes a guard.
 | `fleetInvariants` | **all hosts** | tmpfs root, `/persist`, SSH hardening, comin, tailscale, immutable users — true of any host in this fleet, kiosk included |
 | `portabilityInvariants` | **all hosts** | They assert the *baseline* works without a user; a kiosk is the proof case |
 | `removedOptionsInvariants` | **all hosts** | Guards against dead config returning; cheap and universal |
-| `rollbackInvariants` | **all hosts** | Boot counting + health gate are fleet-wide by design |
+| `rollbackInvariants` | **all hosts** | Manual rollback invariants (boot counting off, systemd-boot menu retains generations) are fleet-wide by design |
 | `serverInvariants` | **all hosts** | Both assertions are already conditional inside (`my.desktop.enable ->`, `zigbee2mqtt.enable ->`). Scoping to "server" would stop `no-home-infra-on-desktop` guarding desktops — the one thing it exists for |
 | `graphicalExclusionInvariants` | **all hosts** | New group. `headless-has-no-display-manager` asserts the *absence* of a display stack on non-desktop hosts, so it must run on servers and kiosks, not only desktops |
 | `desktopInvariants` | **desktop only** | `graphical-implies-sddm`, `graphical-implies-plasma`, `gaming-implies-desktop` — all assert the *presence* of desktop-only things |

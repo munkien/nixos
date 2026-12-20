@@ -30,7 +30,7 @@ dependency, so it is invisible and unenforced.
 - Evaluation-level assertions rather than VM tests, until disk layouts allow
   otherwise.
 - `flake-file` generating `flake.nix`, with `check-flake-file` gating agreement.
-- The boot-counting + health-gate design; untouched by this work.
+- The systemd-boot menu rollback setup; untouched by this work.
 
 ## Decisions
 
@@ -134,16 +134,12 @@ one in the `my.services` example in `modules/nixos/services.nix`.
 
 ### 7. Vocabulary stays consolidated
 
-`my.*` is currently declared across five files (`profile.nix`, `boot-health.nix`,
-`nix.nix`, `services.nix`, `common/services/frigate/config.nix`), which is the
-problem `profile.nix`'s own comment says consolidation was meant to solve. Keep
-option declarations in `profile.nix` and `services.nix`; move
-`my.frigateSettings` and `my.flakeDir` declarations into them. Service *policy*
-options live with the services surface, not with the service that consumes them.
-
-**Exception:** `my.healthCheck.checks` stays in `boot-health.nix`, because the
-submodule shape is private to the health gate and moving it would expose
-implementation detail as fleet vocabulary.
+`my.*` is currently declared across four files (`profile.nix`, `nix.nix`,
+`services.nix`, `common/services/frigate/config.nix`), which is the problem
+`profile.nix`'s own comment says consolidation was meant to solve. Keep option
+declarations in `profile.nix` and `services.nix`; move `my.frigateSettings` and
+`my.flakeDir` declarations into them. Service *policy* options live with the
+services surface, not with the service that consumes them.
 
 ## Incidental defects found while reading
 

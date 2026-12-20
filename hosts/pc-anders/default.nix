@@ -19,7 +19,6 @@
     role = "desktop";
     desktop.enable = true;
     gaming.enable = true;
-    healthCheck.enable = true;
     flakeDir = "/home/munkien/nixos";
 
     # Start the Paseo daemon with the login session instead of launching

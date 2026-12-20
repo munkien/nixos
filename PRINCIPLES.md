@@ -101,8 +101,6 @@ in a small number of files, not next to whoever consumes them.
 
 - **Declare options centrally** (`profile.nix`, `services.nix`). A host's profile
   must be describable by reading one place.
-- **Exception:** an option whose *shape* is private to one module stays with it
-  (`my.healthCheck.checks`).
 - **Enable is an option, not an import** — where the catalogue applies
   (ADR-0002). Importing a module must not be the same act as enabling a service.
 - **Enable and expose stay separate.** A LAN-only service says "run, do not
@@ -134,9 +132,10 @@ it is free to fix.
 
 ## 8. CI is the only gate, so CI must be trustworthy
 
-`comin` follows `main`. There is no staging environment, by deliberate choice:
-the protection is automatic rollback, not a manual gate. That makes CI the single
-thing standing between a typo and every host.
+`comin` follows `main`. There is no staging environment, by deliberate choice.
+Automatic rollback is disabled (boot counting cannot work alongside comin), so
+the fallback is manual rollback from the systemd-boot menu. That makes CI the
+single thing standing between a typo and every host.
 
 - **A red check is never acceptable background noise.** If it is red for a
   reason nobody acts on, it stops being a gate. Fix it or remove it explicitly.
@@ -144,8 +143,9 @@ thing standing between a typo and every host.
   exist, from the same source that defines them.
 - **Hard gates are hard.** Do not merge with `flake-check` red and plan to fix
   it later.
-- **Rollback is the safety net, not permission to be careless.** Automatic
-  rollback saves a boot; it does not save a secret, a lost write, or an hour.
+- **Rollback is the safety net, not permission to be careless.** Manual rollback
+  via the systemd-boot menu saves a boot; it does not save a secret, a lost
+  write, or an hour.
 
 ---
 
@@ -209,12 +209,9 @@ would commit duplicate skills" — they were symlinks).
 
 - **`boot.wipeRoot` does not exist.** Folklore.
 - **Boot counting is real**: `boot.loader.systemd-boot.bootCounting`, and it needs
-  systemd-boot (x86_64-only here).
-- **`boot-complete.target` means userspace came up**, not "services healthy".
-  Hence the separate health gate.
-- **The health gate must be `Requires=`d by the target**
-  (`systemd.targets."boot-complete".requires`), not `WantedBy`. Wants is weak, so
-  a failing check would still get blessed.
+  systemd-boot (x86_64-only here). It is disabled in this fleet because it cannot
+  work alongside comin; automatic rollback is disabled and manual rollback from
+  the systemd-boot menu is the fallback.
 - **`nixpkgs` is `nixos-unstable` and drifts.** Removed options become hard
   asserts (see `54fb204`: `journald.extraConfig`, `initrd.systemd.enable`).
   Expect it; port the options rather than pinning in a panic.

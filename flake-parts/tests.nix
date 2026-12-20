@@ -154,73 +154,31 @@
   ];
 
   # ---------------------------------------------------------------------------
-  # Rollback safety: the health gate.
+  # Rollback safety: manual fallback.
   #
-  # These guard the mechanism that lets an unreachable host recover by itself.
-  # They are deliberately explicit: getting this wrong silently leaves a machine
-  # with no way back, which is worse than an obvious boot failure.
-  #
-  # Automatic Boot Assessment (bootCounting) used to be asserted here too. It was
-  # removed because it never worked on comin-managed hosts: comin prunes boot
-  # entries to deploymentBootEntryCapacity, which deletes the entry
-  # LoaderBootCountPath points at and makes systemd-bless-boot fail. See the long
-  # note in modules/nixos/boot.nix. Choosing an older generation is done from the
-  # systemd-boot menu instead, so the invariants below now assert THAT instead.
+  # Automatic Boot Assessment (bootCounting) and the boot health gate were
+  # removed: boot counting never worked on comin-managed hosts because comin
+  # prunes boot entries to deploymentBootEntryCapacity, deleting the entry
+  # LoaderBootCountPath points at and making systemd-bless-boot fail. See the
+  # long note in modules/nixos/boot.nix. Choosing an older generation from the
+  # systemd-boot menu is the manual rollback path, so the invariants below
+  # assert that path stays available and boot counting does not return.
   # ---------------------------------------------------------------------------
   rollbackInvariants = hostName: cfg: [
     (assertTrue "boot-menu-retains-generations-${hostName}" (
         cfg.boot.loader.systemd-boot.configurationLimit >= 3
       ) ''
         configurationLimit is below 3, so there is no menu of earlier generations to
-        fall back to. Without boot counting this limit IS the manual rollback path.
+        fall back to. That menu IS the manual rollback path.
       '')
 
     (assertTrue "boot-counting-off-${hostName}" (!cfg.boot.loader.systemd-boot.bootCounting.enable) ''
       bootCounting is enabled on this host. It cannot work alongside comin, which
       prunes the boot entries its bless step depends on; enabling it makes
-      systemd-bless-boot fail and every switch exit 4. Fix the entry-set ownership
+      systemd-bless-boot fail and every switch exit 4. Manual rollback is picking an
+      older generation from the systemd-boot menu. Fix the entry-set ownership
       conflict in modules/nixos/boot.nix before re-enabling it.
     '')
-
-    (assertTrue "health-check-enabled-${hostName}" cfg.my.healthCheck.enable ''
-      The health gate is disabled, so boot-complete.target is reached as soon as
-      userspace comes up. A generation that boots but has no network would then be
-      blessed and never rolled back — the exact case for a host you cannot reach.
-    '')
-
-    # The dependency direction that makes the gate actually work. A plain
-    # WantedBy is a WEAK dependency: a failing unit would leave boot-complete
-    # reachable and the generation still blessed. Per systemd.special(7) the
-    # target must Requires= the unit and be ordered after it.
-    (assertTrue "health-check-required-by-boot-complete-${hostName}" (
-        builtins.elem "fleet-health-check.service" (cfg.systemd.targets."boot-complete".requires or [])
-      ) ''
-        boot-complete.target does not Requires= fleet-health-check.service. With only a
-        weak (Wants/WantedBy) relationship, a FAILING health check would still let the
-        target be reached and the generation blessed, defeating the gate entirely.
-      '')
-
-    (assertTrue "health-check-ordered-before-boot-complete-${hostName}" (
-        builtins.elem "boot-complete.target" (cfg.systemd.services.fleet-health-check.before or [])
-      ) ''
-        fleet-health-check.service is not ordered Before=boot-complete.target, so it may
-        run after the boot has already been blessed.
-      '')
-
-    (assertTrue "health-check-runs-after-network-${hostName}" (
-        builtins.elem "network-online.target" (cfg.systemd.services.fleet-health-check.after or [])
-      ) ''
-        fleet-health-check.service does not run after network-online.target, so the
-        default-route check could evaluate before networking is up and false-positive.
-      '')
-
-    (assertTrue "health-check-expects-display-manager-correctly-${hostName}" (
-        cfg.my.healthCheck.expectDisplayManager == cfg.my.desktop.enable
-      ) ''
-        my.healthCheck.expectDisplayManager disagrees with my.desktop.enable. A headless
-        host expecting a display manager (or vice versa) would either never roll back or
-        roll back good generations.
-      '')
   ];
 
   # ---------------------------------------------------------------------------
@@ -494,38 +452,6 @@
           selects for any host: ${lib.concatStringsSep ", " orphans}.
           Such a group is dead: the suite passes because nothing checked it.
           Either wire it into `invariantsFor` or delete it.
-        '')
-      ];
-
-    # The health gate's interface is `my.healthCheck.checks`. Defaults are
-    # covered by the per-host invariants above, but nothing proved a check
-    # *contributed* by another module actually reaches the script. This renders
-    # a sentinel check through the same function the module uses. Evaluating a
-    # throwaway nixosSystem here would recurse (it references this flake), so the
-    # renderer is called directly.
-    "fleet-assertions-health-check-contribution" = let
-      healthChecks = import ../lib/health-checks.nix {inherit lib;};
-      rendered = healthChecks.renderBody [
-        {
-          name = "contributed-sentinel";
-          command = "true";
-          message = "sentinel failed";
-        }
-      ];
-    in
-      mkAssertionCheck pkgs "health-check-contribution" [
-        (assertTrue "contributed-check-reaches-the-script" (
-            lib.hasInfix "contributed-sentinel" rendered
-          ) ''
-            A contributed check did not reach the rendered script.
-          '')
-        (assertTrue "contributed-command-is-rendered" (lib.hasInfix "if true 2>/dev/null" rendered) ''
-          The contributed check's command was not rendered into the script, so
-          appending a check would add a log line without running anything.
-        '')
-        (assertTrue "contributed-failure-message-is-rendered" (lib.hasInfix "FAIL: sentinel failed" rendered) ''
-          The contributed check's failure message was not rendered, so a failing
-          check would withhold blessing without saying why.
         '')
       ];
 

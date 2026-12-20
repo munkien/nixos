@@ -29,7 +29,6 @@ an empty one, because it sends the next reader at files that no longer exist.
 - Host inventory derived from `hosts/`; `tags` removed.
 - Option modules merged into `modules/nixos/profile.nix`.
 - Frigate settings are attrsets, rendered to YAML, bind-mounted read-only.
-- Health-gate checks are a contributor list (`my.healthCheck.checks`).
 - Frigate and Authelia configs bind-mount from the store instead of being
   copied by an activation script, so they converge on switch.
 - `nil` removed (`nixd` is the configured language server).

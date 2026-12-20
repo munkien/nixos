@@ -63,7 +63,6 @@ Everything else is opt-in per host:
 | **What kind of machine this is** | `my.role = "server" \| "desktop" \| "kiosk"` |
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
-| Boot-health gate | `my.healthCheck.enable` |
 | Container access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
 | Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |
@@ -154,38 +153,20 @@ fleet-wide (`modules/nixos/system.nix`): mutable users would write account and
 password changes to a filesystem that disappears on reboot. All accounts are
 declared in Nix and use `hashedPasswordFile` (agenix).
 
-### Automatic Rollback
-A stateless root is disposable, but a host that fails to *boot* still needs a way
-back — and a host you cannot walk over to needs one that works without a network.
+### Rollback (manual)
+Automatic rollback is **disabled**. Automatic Boot Assessment
+(`boot.loader.systemd-boot.bootCounting`) cannot work alongside comin, which
+prunes boot entries to its own small capacity and deletes the entry that
+`systemd-bless-boot` depends on; see `modules/nixos/boot.nix`. The boot health
+gate was removed with it.
 
-Two mechanisms, layered:
+The fallback is **manual rollback via the systemd-boot menu**:
+`configurationLimit = 30` keeps earlier generations on the ESP and `loader.conf`
+sets a boot timeout, so any retained generation can be selected at boot. The test
+suite asserts that boot counting stays off and that the menu retains generations.
 
-1. **Automatic Boot Assessment** (`modules/nixos/boot.nix`) —
-   `boot.loader.systemd-boot.bootCounting.enable` gives each new generation 3
-   boot attempts. Each boot decrements a counter; only when the boot reaches
-   `boot-complete.target` does `systemd-bless-boot.service` mark the entry good.
-   A generation whose counter reaches zero is skipped in favour of the previous
-   one. Entirely local: it works even when the broken generation is itself what
-   broke networking.
-
-2. **A health gate** (`modules/nixos/boot-health.nix`) — boot counting alone only
-   proves *userspace came up*. A generation that boots cleanly with no default
-   route, or with `comin` dead, would be blessed and never rolled back — exactly
-   the case that matters for an unreachable host. So `fleet-health-check.service`
-   runs before `boot-complete.target` and withholds the blessing unless
-   networking, the deploy agent, and (on graphical hosts) the display manager are
-   all up.
-
-The dependency direction is deliberate and load-bearing: per `systemd.special(7)`,
-`boot-complete.target` carries `Requires=fleet-health-check.service` and is ordered
-after it. A plain `WantedBy` would be a *weak* dependency, so a failing check
-would leave the target reachable and the generation blessed anyway. Both
-properties are asserted by the test suite. `bootCounting.tries` must also stay
-below `configurationLimit` (30), or the fallback generation may already have been
-garbage-collected from `/boot`.
-
-`systemd-boot` is x86_64-only here, so boot counting applies to x86_64 hosts; the
-ARM path uses `generic-extlinux-compatible` and has no automatic fallback.
+`systemd-boot` is x86_64-only here; the ARM path uses
+`generic-extlinux-compatible` and has no automatic fallback.
 
 ### The `preservation` Module
 We utilize `preservation` (WilliButz/preservation) instead of the traditional `impermanence` module.
@@ -334,7 +315,7 @@ just switch   # nh os switch
 just deploy   # agenix rekey -a && git push  — hosts pick it up from main
 ```
 
-There is no central push tool. `main` is therefore the deploy branch: anything merged to it is applied by every host running comin. Rollback on a bad generation is handled locally by systemd-boot Automatic Boot Assessment (see `modules/nixos/boot.nix`), so a host that fails to reach a healthy state falls back to its previous generation without network access.
+There is no central push tool. `main` is therefore the deploy branch: anything merged to it is applied by every host running comin. Automatic rollback is disabled (see `modules/nixos/boot.nix`); if a generation is bad, roll back manually by selecting an older generation from the systemd-boot menu on the host.
 
 ### Nix Garbage Collection (NH Integration)
 Nix generations are managed using `nh` (Nix Helper) in `modules/nixos/nix.nix`.
@@ -376,7 +357,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 |---|---|
 | Fleet invariants | tmpfs root, `/persist` neededForBoot, SSH password auth off, Tailscale and comin enabled |
 | Stateless root | `users.mutableUsers = false` (see below) |
-| Rollback safety | boot counting on, `tries` within `configurationLimit`, health gate enabled, and the `Requires=`/`Before=` wiring that makes the gate actually block blessing |
+| Rollback safety | boot counting off and the systemd-boot menu retains earlier generations (`configurationLimit >= 3`), the manual rollback path |
 | Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
 | Graphical exclusion | a non-desktop host must not acquire a display manager |
 | Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker |

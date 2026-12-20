@@ -50,7 +50,7 @@
     # Re-enabling this requires solving the entry-set ownership conflict first --
     # either comin must stop managing boot entries on hosts that use boot
     # counting, or boot counting must be dropped for comin-managed hosts. Note
-    # that flake-parts/tests.nix asserts boot counting is enabled, so that
+    # that flake-parts/tests.nix asserts boot counting is disabled, so that
     # assertion has to change with it.
     loader.systemd-boot.bootCounting = {
       enable = lib.mkDefault false;
