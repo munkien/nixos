@@ -15,6 +15,19 @@
   commonSettings = {
     "extensions.activeThemeID" = "firefox-compact-dark@mozilla.org";
     "widget.use-xdg-desktop-portal.file-picker" = 1;
+
+    # Keep memory use in check: unload background tabs under pressure, cap the
+    # number of content processes, and limit in-memory cache and closed-tab
+    # history (defaults are 8, auto-sized, and 25 respectively).
+    "browser.tabs.unloadOnLowMemory" = true;
+    "dom.ipc.processCount" = 4;
+    "browser.cache.memory.capacity" = 131072; # 128 MB
+    "browser.sessionstore.max_tabs_undo" = 5;
+
+    # Let one Firefox host isolated login/session "containers" (cookie jars,
+    # localStorage, IndexedDB) instead of needing a separate profile per site.
+    "privacy.userContext.enabled" = true;
+    "privacy.userContext.ui.enabled" = true;
   };
 
   # Bookmark helper: bm "Name" "https://..." [ "tag" ]
@@ -56,6 +69,8 @@ in
           "78272b6fa58f4a1abaac99321d503a20@proton.me" = amo "proton-pass";
           "vpn@proton.ch" = amo "proton-vpn-firefox-extension";
           "firefox-extension@steamdb.info" = amo "steam-database";
+          "uBlock0@raymondhill.net" = amo "ublock-origin";
+          "@testpilot-containers" = amo "multi-account-containers";
         };
       };
 
@@ -192,7 +207,6 @@ in
     };
 
     xdg.desktopEntries = {
-      firefox-home = mkLauncher "Home" "Personal Browser";
       firefox-work = mkLauncher "Work" "Work Browser";
       firefox-midtfyns = mkLauncher "Midtfyns Festival" "Midtfyns Browser";
       firefox-h = mkLauncher "H" "H Browser";
