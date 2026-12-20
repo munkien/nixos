@@ -3,7 +3,39 @@
   pkgs,
   lib,
   ...
-}: {
+}: let
+  ebusd = config.services.ebusd;
+
+  # The upstream module puts the MQTT password directly in ExecStart, which
+  # would place a credential in the Nix store and process arguments. Rebuild
+  # the same argument list here and inject the runtime credential instead.
+  ebusdArgs = lib.cli.toCommandLineShellGNU {} (
+    lib.foldr (a: b: a // b) {} [
+      {
+        inherit (ebusd) device port configpath scanconfig readonly;
+        foreground = true;
+        updatecheck = "off";
+        log = lib.mapAttrsToList (name: value: "${name}:${value}") ebusd.logs;
+        mqttretain = ebusd.mqtt.retain;
+      }
+      (lib.optionalAttrs ebusd.mqtt.enable {
+        mqtthost = ebusd.mqtt.host;
+        mqttport = ebusd.mqtt.port;
+        mqttuser = ebusd.mqtt.user;
+      })
+      (lib.optionalAttrs ebusd.mqtt.home-assistant {
+        mqttint = "${ebusd.package}/etc/ebusd/mqtt-hassio.cfg";
+        mqttjson = true;
+      })
+    ]
+  );
+
+  ebusdScript = pkgs.writeShellScript "ebusd-service" ''
+    set -eu
+    password="$(${pkgs.coreutils}/bin/cat "''${CREDENTIALS_DIRECTORY}/mqtt-password")"
+    exec ${ebusd.package}/bin/ebusd ${ebusdArgs} --mqttpass="$password" ${lib.escapeShellArgs ebusd.extraArguments}
+  '';
+in {
   services.ebusd = {
     enable = true;
     device = "ens:192.168.88.248:9999";
@@ -50,20 +82,24 @@
   # would take the whole bus down with it.
   systemd.services.ebusd = {
     path = [config.services.ebusd.package];
-    serviceConfig.ExecStartPost = pkgs.writeShellScript "ebusd-register-vr92" ''
-      set -eu
-      # The command port is opened once the bus handler has started. Retry
-      # briefly rather than race it: a failed connection here is normal during
-      # startup, not an error.
-      for attempt in $(seq 1 30); do
-        if ${lib.getExe' config.services.ebusd.package "ebusctl"} answer -d 35 0704 b556525f393205141204; then
-          echo "ebusd-register-vr92: VR_92 identification registered on address 35"
-          exit 0
-        fi
-        sleep 1
-      done
-      echo "ebusd-register-vr92: could not register VR_92 identification after 30 attempts" >&2
-      exit 0
-    '';
+    serviceConfig = {
+      ExecStart = lib.mkForce ebusdScript;
+      LoadCredential = ["mqtt-password:${config.age.secrets.mosquitto-ebusd.path}"];
+      ExecStartPost = pkgs.writeShellScript "ebusd-register-vr92" ''
+        set -eu
+        # The command port is opened once the bus handler has started. Retry
+        # briefly rather than race it: a failed connection here is normal during
+        # startup, not an error.
+        for attempt in $(seq 1 30); do
+          if ${lib.getExe' config.services.ebusd.package "ebusctl"} answer -d 35 0704 b556525f393205141204; then
+            echo "ebusd-register-vr92: VR_92 identification registered on address 35"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "ebusd-register-vr92: could not register VR_92 identification after 30 attempts" >&2
+        exit 0
+      '';
+    };
   };
 }

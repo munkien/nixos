@@ -1,13 +1,69 @@
-{
+{config, ...}: {
+  # Every MQTT client authenticates with its own password and explicit topic
+  # ACLs. Anonymous access is disabled; port 1883 stays exposed to LAN and
+  # Tailscale via my.services.mosquitto.
+  #
+  # Home Assistant reads the MQTT password through the UI MQTT integration
+  # (`.storage` is not declared in Nix). Its credential is provisioned at
+  # /run/agenix/mosquitto-homeassistant.
+  age.secrets = {
+    mosquitto-homeassistant.rekeyFile = ../../secrets/services/mosquitto-homeassistant.age;
+    mosquitto-ebusd.rekeyFile = ../../secrets/services/mosquitto-ebusd.age;
+    mosquitto-zigbee2mqtt.rekeyFile = ../../secrets/services/mosquitto-zigbee2mqtt.age;
+    mosquitto-frigate.rekeyFile = ../../secrets/services/mosquitto-frigate.age;
+    mosquitto-ialarm2mqtt.rekeyFile = ../../secrets/services/mosquitto-ialarm2mqtt.age;
+  };
+
   services.mosquitto = {
     enable = true;
     persistence = true;
     listeners = [
       {
-        acl = ["pattern readwrite #"];
-        omitPasswordAuth = true; # Warning: Only use this for internal trusted network testing
+        # No address: listen on all interfaces, matching the declared 1883
+        # exposure. Authentication is what protects the broker.
         settings = {
-          allow_anonymous = true;
+          allow_anonymous = false;
+        };
+        users = {
+          # Broad access for Home Assistant: it owns discovery and publishes
+          # commands/reads state for every broker-backed integration.
+          homeassistant = {
+            passwordFile = config.age.secrets.mosquitto-homeassistant.path;
+            acl = ["readwrite #"];
+          };
+
+          ebusd = {
+            passwordFile = config.age.secrets.mosquitto-ebusd.path;
+            acl = [
+              "readwrite ebusd/#"
+              "write homeassistant/#"
+            ];
+          };
+
+          zigbee2mqtt = {
+            passwordFile = config.age.secrets.mosquitto-zigbee2mqtt.path;
+            acl = [
+              "readwrite zigbee2mqtt/#"
+              "write homeassistant/#"
+              "read homeassistant/status"
+            ];
+          };
+
+          frigate = {
+            passwordFile = config.age.secrets.mosquitto-frigate.path;
+            acl = [
+              "readwrite frigate/#"
+              "write homeassistant/#"
+            ];
+          };
+
+          ialarm2mqtt = {
+            passwordFile = config.age.secrets.mosquitto-ialarm2mqtt.path;
+            acl = [
+              "readwrite ialarm/#"
+              "write homeassistant/#"
+            ];
+          };
         };
       }
     ];

@@ -41,6 +41,8 @@ in {
       enabled = true;
       host = "server-home-1.home.arpa";
       client_id = "frigate";
+      user = "{FRIGATE_MQTT_USER}";
+      password = "{FRIGATE_MQTT_PASSWORD}";
     };
 
     ffmpeg.hwaccel_args = "preset-vaapi";

@@ -24,6 +24,11 @@ in {
     mode = "0400";
   };
 
+  age.secrets."frigate-mqtt-env" = {
+    rekeyFile = ../../secrets/services/frigate-mqtt-env.age;
+    mode = "0400";
+  };
+
   # Frigate keeps its database and its own state under /var/lib/frigate, which
   # on this host is a plain directory on a tmpfs `/` -- see
   # hosts/server-home-1/filesystem.nix. Without preservation the driver
@@ -84,6 +89,7 @@ in {
       ];
       environmentFiles = [
         config.age.secrets."frigate".path
+        config.age.secrets."frigate-mqtt-env".path
       ];
       # Loopback only: only Caddy reaches the web UI (and Gatus checks it on
       # localhost). There is no direct firewall opening for these ports.

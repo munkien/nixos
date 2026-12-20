@@ -1,10 +1,22 @@
-{
+{config, ...}: {
+  age.secrets.zigbee2mqtt-secrets = {
+    name = "zigbee2mqtt-secrets.yaml";
+    rekeyFile = ../../secrets/services/zigbee2mqtt-secrets.age;
+    owner = "zigbee2mqtt";
+    group = "zigbee2mqtt";
+    mode = "0400";
+  };
+
   services.zigbee2mqtt = {
     enable = true;
     settings = {
       mqtt = {
         base_topic = "zigbee2mqtt";
         server = "mqtt://127.0.0.1:1883";
+        user = "zigbee2mqtt";
+        # Referenced at runtime so the password stays out of the Nix store
+        # and out of Zigbee2MQTT's persisted configuration.yaml.
+        password = "!${config.age.secrets.zigbee2mqtt-secrets.path} mqtt_password";
       };
       homeassistant = {
         enabled = true;
