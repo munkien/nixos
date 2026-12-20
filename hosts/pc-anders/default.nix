@@ -32,6 +32,8 @@
     protonVpn = {
       enable = true;
       endpoint = "45.83.126.1:51820";
+      downloadDir = "/home/munkien/Downloads/torrents";
+      downloadOwner = "munkien";
 
       # The server's public key, not a credential: it is the peer this host
       # authenticates to, and it is meaningless without the private key that

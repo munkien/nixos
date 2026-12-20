@@ -464,6 +464,74 @@
       '')
     ];
 
+    # A shared baseline module must not assume a specific human exists. Evaluate
+    # proton-vpn on a synthetic host with no munkien account and an explicitly
+    # configured download owner, and check both the source and the rendered
+    # tmpfiles rule. This is the no-user-host regression guard for issue #55.
+    "fleet-assertions-no-user-proton-vpn" = let
+      syntheticHost = lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          ({lib, ...}: {
+            options.age.secrets = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.submodule {
+                options = {
+                  rekeyFile = lib.mkOption {type = lib.types.path;};
+                  mode = lib.mkOption {
+                    type = lib.types.str;
+                    default = "0400";
+                  };
+                  owner = lib.mkOption {
+                    type = lib.types.str;
+                    default = "root";
+                  };
+                  path = lib.mkOption {
+                    type = lib.types.str;
+                    default = "/run/secrets/proton-wg";
+                  };
+                };
+              });
+              default = {};
+            };
+          })
+          ../modules/nixos/proton-vpn.nix
+          (_: {
+            my.protonVpn = {
+              enable = true;
+              endpoint = "127.0.0.1:51820";
+              peerPublicKey = "test-peer-key";
+              downloadDir = "/var/lib/torrents";
+              downloadOwner = "torrentowner";
+            };
+            users.users.torrentowner = {
+              isNormalUser = true;
+            };
+            networking.firewall.enable = true;
+          })
+        ];
+      };
+
+      moduleText = builtins.readFile ../modules/nixos/proton-vpn.nix;
+      tmpfiles = syntheticHost.config.systemd.tmpfiles.rules;
+      downloadRule =
+        lib.findFirst (r: lib.hasPrefix "d /var/lib/torrents " r) "" tmpfiles;
+    in
+      mkAssertionCheck pkgs "no-user-proton-vpn" [
+        (assertTrue "proton-vpn-module-has-no-hardcoded-username" (!(lib.hasInfix "munkien" moduleText)) ''
+          modules/nixos/proton-vpn.nix mentions "munkien". Shared baseline
+          modules must read user-specific values from options instead of
+          assuming a particular account exists.
+        '')
+
+        (assertTrue "proton-vpn-download-rule-uses-configured-owner" (
+            lib.hasInfix "torrentowner qbittorrent" downloadRule
+          ) ''
+            Expected the synthetic no-user host's tmpfiles rule for
+            /var/lib/torrents to use the configured downloadOwner "torrentowner",
+            got: ${downloadRule}
+          '')
+      ];
+
     # A committed lockfile must be pure JSON. This is not paranoia: commit
     # b036a9c landed an unresolved conflict block in flake.lock, and because the
     # file is read by *every* flake operation, the whole fleet stopped

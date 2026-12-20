@@ -78,11 +78,18 @@ in {
 
     downloadDir = lib.mkOption {
       type = lib.types.path;
-      default = "/home/munkien/Downloads/torrents";
       description = ''
         Where qBittorrent saves downloads. Created group-writable for the
-        torrent group so the desktop user can manage the files, since the
+        torrent group so the configured owner can manage the files, since the
         client itself runs as a separate system account.
+      '';
+    };
+
+    downloadOwner = lib.mkOption {
+      type = lib.types.str;
+      description = ''
+        User that owns the download directory. Must be an existing account on
+        the host; kept explicit so the shared module does not assume a username.
       '';
     };
   };
@@ -179,7 +186,7 @@ in {
       # Shared download directory. The client runs as its own account, so the
       # desktop user needs group access to manage what it fetches.
       tmpfiles.rules = [
-        "d ${cfg.downloadDir} 2775 munkien ${torrentUser} - -"
+        "d ${cfg.downloadDir} 2775 ${cfg.downloadOwner} ${torrentUser} - -"
       ];
     };
 
@@ -291,6 +298,13 @@ in {
         # here would silently drop the killswitch *and* break Docker/libvirt.
         assertion = !config.networking.nftables.enable;
         message = "my.protonVpn uses the iptables firewall backend; do not enable networking.nftables on the same host.";
+      }
+      {
+        # The owner is configured per host rather than defaulted here, so a
+        # typo or an assumed username fails at evaluation instead of leaving a
+        # download directory owned by an account that does not exist.
+        assertion = builtins.hasAttr cfg.downloadOwner config.users.users;
+        message = "my.protonVpn.downloadOwner = \"${cfg.downloadOwner}\" does not name an existing user on this host.";
       }
     ];
   };
