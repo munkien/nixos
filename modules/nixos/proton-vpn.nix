@@ -158,7 +158,16 @@ in {
     # stays in place.
     systemd = {
       services.qbittorrent = {
-        serviceConfig.PrivateUsers = lib.mkForce false;
+        serviceConfig = {
+          PrivateUsers = lib.mkForce false;
+
+          # nixpkgs sets ProtectHome = "yes", which hides the configured
+          # download directory under /home. Mount an empty tmpfs on /home and
+          # bind-mount only the download directory back in, read-write. This
+          # also bypasses the 0700 home directory without loosening it.
+          ProtectHome = lib.mkForce "tmpfs";
+          BindPaths = [cfg.downloadDir];
+        };
 
         # The client needs the tunnel up; without it there is nothing to route
         # to.
