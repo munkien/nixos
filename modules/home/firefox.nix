@@ -33,6 +33,13 @@
   # Bookmark helper: bm "Name" "https://..." [ "tag" ]
   bm = name: url: tags: {inherit name url tags;};
 
+  # Bookmark helper that opens the URL in a named container, regardless of
+  # which container the current tab is in.
+  bmc = container: name: url: tags: {
+    inherit name tags;
+    url = "ext+container:name=${lib.escapeURL container}&url=${lib.escapeURL url}";
+  };
+
   # Desktop launcher for a given profile name.
   mkLauncher = profile: genericName: {
     name = "Firefox — ${profile}";
@@ -71,6 +78,7 @@ in
           "firefox-extension@steamdb.info" = amo "steam-database";
           "uBlock0@raymondhill.net" = amo "ublock-origin";
           "@testpilot-containers" = amo "multi-account-containers";
+          "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}" = amo "open-url-in-container";
         };
       };
 
@@ -124,14 +132,14 @@ in
                   {
                     name = "Midtfyns Festival";
                     bookmarks = [
-                      (bm "Asana" "https://app.asana.com/" ["work"])
-                      (bm "Outlook" "https://outlook.office.com/mail/" ["work"])
-                      (bm "Teams" "https://teams.microsoft.com/" ["work"])
-                      (bm "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
-                      (bm "Claude" "https://claude.ai/" ["dev"])
-                      (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
-                      (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
-                      (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
+                      (bmc "Midtfyns Festival" "Asana" "https://app.asana.com/" ["work"])
+                      (bmc "Midtfyns Festival" "Outlook" "https://outlook.office.com/mail/" ["work"])
+                      (bmc "Midtfyns Festival" "Teams" "https://teams.microsoft.com/" ["work"])
+                      (bmc "Midtfyns Festival" "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
+                      (bmc "Midtfyns Festival" "Claude" "https://claude.ai/" ["dev"])
+                      (bmc "Midtfyns Festival" "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
+                      (bmc "Midtfyns Festival" "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
+                      (bmc "Midtfyns Festival" "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
                     ];
                   }
                 ];
@@ -160,26 +168,26 @@ in
                 name = "Workspace";
                 toolbar = true;
                 bookmarks = [
-                  (bm "Asana" "https://app.asana.com/" ["work"])
-                  (bm "Outlook" "https://outlook.office.com/mail/" ["work"])
-                  (bm "Teams" "https://teams.microsoft.com/" ["work"])
+                  (bmc "Midtfyns Festival" "Asana" "https://app.asana.com/" ["work"])
+                  (bmc "Midtfyns Festival" "Outlook" "https://outlook.office.com/mail/" ["work"])
+                  (bmc "Midtfyns Festival" "Teams" "https://teams.microsoft.com/" ["work"])
                 ];
               }
               {
                 name = "Development";
                 toolbar = true;
                 bookmarks = [
-                  (bm "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
-                  (bm "Claude" "https://claude.ai/" ["dev"])
+                  (bmc "Midtfyns Festival" "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
+                  (bmc "Midtfyns Festival" "Claude" "https://claude.ai/" ["dev"])
                 ];
               }
               {
                 name = "Sandbox Bagland";
                 toolbar = true;
                 bookmarks = [
-                  (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
-                  (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
-                  (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
+                  (bmc "Midtfyns Festival" "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
+                  (bmc "Midtfyns Festival" "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
+                  (bmc "Midtfyns Festival" "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
                 ];
               }
             ];
