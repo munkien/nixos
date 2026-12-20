@@ -114,8 +114,15 @@ in {
     directories = ["/var/lib/homeassistant"];
   };
 
+  # configuration.yaml includes both automations.yaml and themes/. They live in
+  # the persistent /config volume, not in Nix, so nothing else creates them on
+  # a fresh install and HA fails to load the includes. `f` only creates the file
+  # if it is missing (existing UI-written automations are left untouched), and
+  # `d` creates the directory without deleting anything.
   systemd.tmpfiles.rules = [
     "d /var/lib/homeassistant 0755 root root -"
+    "f /var/lib/homeassistant/automations.yaml 0644 root root []"
+    "d /var/lib/homeassistant/themes 0755 root root -"
   ];
 
   virtualisation.quadlet.containers.homeassistant = {
