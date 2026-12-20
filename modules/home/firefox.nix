@@ -88,6 +88,22 @@ in
       '')
     ];
 
+    # Firefox 161+ fails to start with "Your Firefox profile cannot be loaded"
+    # when profiles.ini is a read-only /nix/store symlink. Home Manager still
+    # installs it via home.file, so turn the link back into a writable file
+    # after the links are created.
+    home.activation.firefoxProfilesIniRealFile = lib.hm.dag.entryAfter ["linkGeneration"] ''
+      profiles_ini=${lib.escapeShellArg "${config.programs.firefox.configPath}/profiles.ini"}
+
+      if [ -L "$profiles_ini" ]; then
+        profiles_ini_target="$(readlink -f "$profiles_ini")"
+        run rm -f "$profiles_ini"
+        run install -m 0644 "$profiles_ini_target" "$profiles_ini"
+      elif [ -f "$profiles_ini" ] && [ ! -w "$profiles_ini" ]; then
+        run chmod 0644 "$profiles_ini"
+      fi
+    '';
+
     programs.firefox = {
       enable = lib.mkDefault true;
       package = pkgs.firefox-devedition;
