@@ -49,7 +49,7 @@
             "applications:org.kde.dolphin.desktop"
             "applications:codium.desktop"
             "applications:org.wezfurlong.wezterm.desktop"
-            "applications:firefox.desktop"
+            "applications:firefox-devedition.desktop"
           ];
         }
         "org.kde.plasma.panelspacer"

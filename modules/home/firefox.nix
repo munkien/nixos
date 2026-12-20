@@ -17,6 +17,9 @@
     "widget.use-xdg-desktop-portal.file-picker" = 1;
     # Allow ext+container bookmark URLs without Firefox's external-protocol prompt.
     "network.protocol-handler.external.ext+container" = true;
+    # Developer Edition is used so the local patched tab-group extension can
+    # be installed without an AMO signature.
+    "xpinstall.signatures.required" = false;
 
     # Keep memory use in check: unload background tabs under pressure, cap the
     # number of content processes, and limit in-memory cache and closed-tab
@@ -76,10 +79,18 @@
   };
 in
   lib.mkIf osConfig.my.desktop.enable {
-    home.packages = [pkgs.pywalfox-native];
+    home.packages = [
+      pkgs.pywalfox-native
+      # Keep the familiar `firefox` command pointing at the managed
+      # Developer Edition wrapper (with policies and profile setup).
+      (pkgs.writeShellScriptBin "firefox" ''
+        exec ${config.programs.firefox.finalPackage}/bin/firefox-devedition "$@"
+      '')
+    ];
 
     programs.firefox = {
       enable = lib.mkDefault true;
+      package = pkgs.firefox-devedition;
       configPath = "${config.xdg.configHome}/mozilla/firefox";
 
       nativeMessagingHosts = [pkgs.kdePackages.plasma-browser-integration];
