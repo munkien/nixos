@@ -107,58 +107,33 @@ in
             force = true;
             settings = [
               {
-                name = "AI";
+                name = "Bookmarks Toolbar";
                 toolbar = true;
                 bookmarks = [
                   (bm "Gemini" "https://gemini.google.com/" [])
                   (bm "ChatGPT" "https://chatgpt.com/" [])
-                ];
-              }
-              {
-                name = "Economy";
-                toolbar = true;
-                bookmarks = [
                   (bm "Actual Budget" "https://vehement-jaguar.pikapod.net/budget" [])
-                ];
-              }
-              {
-                name = "Gaming";
-                toolbar = true;
-                bookmarks = [
                   (bm "Stardew Valley Expanded Wiki" "https://stardewvalleyexpanded.wiki.gg/" ["gaming" "wiki"])
-                ];
-              }
-              {
-                name = "Entertainment";
-                toolbar = true;
-                bookmarks = [
                   (bm "YouTube" "https://youtube.com/" ["entertainment"])
                   (bm "HBO" "https://hbomax.com/" ["entertainment"])
                   (bm "Netflix" "https://netflix.com/" ["entertainment"])
-                ];
-              }
-              {
-                name = "Development";
-                toolbar = true;
-                bookmarks = [
                   (bm "NixOS Search" "https://search.nixos.org/packages" ["nix" "dev"])
                   (bm "NixOS Plasma Manager Search" "https://nix-community.github.io/plasma-manager/options.xhtml" ["nix" "dev"])
                   (bm "NixOS Home Manager Search" "https://home-manager-options.extranix.com/" ["nix" "dev"])
                   (bm "NixOS Noogle Search" "https://noogle.dev/" ["nix" "dev"])
-                ];
-              }
-              {
-                name = "Midtfyns Festival";
-                toolbar = true;
-                bookmarks = [
-                  (bm "Asana" "https://app.asana.com/" ["work"])
-                  (bm "Outlook" "https://outlook.office.com/mail/" ["work"])
-                  (bm "Teams" "https://teams.microsoft.com/" ["work"])
-                  (bm "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
-                  (bm "Claude" "https://claude.ai/" ["dev"])
-                  (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
-                  (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
-                  (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
+                  {
+                    name = "Midtfyns Festival";
+                    bookmarks = [
+                      (bm "Asana" "https://app.asana.com/" ["work"])
+                      (bm "Outlook" "https://outlook.office.com/mail/" ["work"])
+                      (bm "Teams" "https://teams.microsoft.com/" ["work"])
+                      (bm "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
+                      (bm "Claude" "https://claude.ai/" ["dev"])
+                      (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
+                      (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
+                      (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
+                    ];
+                  }
                 ];
               }
             ];
