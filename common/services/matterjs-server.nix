@@ -14,8 +14,8 @@
       # Was arion's `network_mode = "host"`.
       networks = ["host"];
     };
-    # Kept: this one differs from quadlet's `always` default on purpose.
-    serviceConfig.Restart = "unless-stopped";
+    # Restart after both crashes and explicit restarts.
+    serviceConfig.Restart = "always";
     # arion wired every container behind network-online.target; quadlet adds no
     # ordering. Restored explicitly.
     unitConfig = {
