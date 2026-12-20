@@ -152,7 +152,13 @@ in
                 toolbar = true;
                 bookmarks = [
                   (bm "Asana" "https://app.asana.com/" ["work"])
+                  (bm "Outlook" "https://outlook.office.com/mail/" ["work"])
                   (bm "Teams" "https://teams.microsoft.com/" ["work"])
+                  (bm "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
+                  (bm "Claude" "https://claude.ai/" ["dev"])
+                  (bm "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
+                  (bm "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
+                  (bm "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
                 ];
               }
             ];
