@@ -22,6 +22,15 @@
 
     modelsDir = "/persist/ollama/models";
 
+    # On an iGPU the model and its KV cache share system RAM with everything
+    # else: never keep more than one model resident, serve one request at a
+    # time, and unload the model after five idle minutes.
+    environmentVariables = {
+      OLLAMA_MAX_LOADED_MODELS = "1";
+      OLLAMA_NUM_PARALLEL = "1";
+      OLLAMA_KEEP_ALIVE = "5m";
+    };
+
     loadModels = [
       "llama3"
       #"gemma3"
