@@ -91,6 +91,8 @@ in
         27036 # Steam Remote Play
         7777 # Satisfactory
         8888 # Satisfactory
+        19132 # Minecraft Bedrock LAN (IPv4)
+        19133 # Minecraft Bedrock LAN (IPv6)
       ];
 
       # Steamworks P2P and Voice Chat ranges

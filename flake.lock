@@ -93,6 +93,26 @@
         "type": "github"
       }
     },
+    "bedrock-on-linux": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797610794,
+        "narHash": "sha256-k3Tkg+ScJImwjYd0L3FMPQSQbjUGobGKbI5xdBQRJjk=",
+        "owner": "Wyze3306",
+        "repo": "BedrockOnLinux",
+        "rev": "b1ad99a56a36c11696f06c28f889b8e8a8727378",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Wyze3306",
+        "repo": "BedrockOnLinux",
+        "type": "github"
+      }
+    },
     "claude-desktop": {
       "inputs": {
         "flake-utils": "flake-utils_2",
@@ -834,6 +854,7 @@
         "agenix-rekey": "agenix-rekey",
         "agenix-shell": "agenix-shell",
         "antigravity-nix": "antigravity-nix",
+        "bedrock-on-linux": "bedrock-on-linux",
         "claude-desktop": "claude-desktop",
         "comin": "comin",
         "disko": "disko",

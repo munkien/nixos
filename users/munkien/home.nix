@@ -56,6 +56,9 @@
         satisfactorymodmanager
         liquidwar
         tbe
+        # Minecraft Bedrock (Windows/GDK edition) via WineGDK, using the
+        # Microsoft Store licence. Owns its own desktop entry.
+        inputs.bedrock-on-linux.packages.${pkgs.stdenv.hostPlatform.system}.default
       ]
       ++ [
         bat

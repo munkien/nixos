@@ -119,6 +119,13 @@ in {
     # `nix run github:getpaseo/paseo` (known to build) into a rebuild against an
     # untested tree. The cost is one extra nixpkgs node in flake.lock.
     paseo.url = "github:getpaseo/paseo";
+    # BedrockOnLinux runs the Windows (GDK) edition of Minecraft Bedrock via
+    # WineGDK/Xodus, so it uses the Microsoft Store licence instead of Google
+    # Play. Only packages.x86_64-linux.default is used.
+    bedrock-on-linux = {
+      url = "github:Wyze3306/BedrockOnLinux";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Strip only the platforms that cannot run the flake-file check; the rest keep
