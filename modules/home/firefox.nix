@@ -15,6 +15,8 @@
   commonSettings = {
     "extensions.activeThemeID" = "firefox-compact-dark@mozilla.org";
     "widget.use-xdg-desktop-portal.file-picker" = 1;
+    # Allow ext+container bookmark URLs without Firefox's external-protocol prompt.
+    "network.protocol-handler.external.ext+container" = true;
 
     # Keep memory use in check: unload background tabs under pressure, cap the
     # number of content processes, and limit in-memory cache and closed-tab
