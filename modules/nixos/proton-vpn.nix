@@ -38,6 +38,7 @@
 
   ip = "${pkgs.iproute2}/bin/ip";
   iptables = "${pkgs.iptables}/bin/iptables";
+  ip6tables = "${pkgs.iptables}/bin/ip6tables";
   chain = "proton-torrent";
 in {
   options.my.protonVpn = {
@@ -230,12 +231,25 @@ in {
           ${iptables} -A ${chain} -j REJECT
           ${iptables} -C OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null \
             || ${iptables} -A OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain}
+
+          # IPv6 is not routed through the tunnel, so fail closed: the torrent
+          # uid may only use loopback (and proton0, should it ever get IPv6).
+          ${ip6tables} -N ${chain} 2>/dev/null || true
+          ${ip6tables} -F ${chain}
+          ${ip6tables} -A ${chain} -o lo -j RETURN
+          ${ip6tables} -A ${chain} -o proton0 -j RETURN
+          ${ip6tables} -A ${chain} -j REJECT
+          ${ip6tables} -C OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null \
+            || ${ip6tables} -A OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain}
         '';
 
         extraStopCommands = ''
           ${iptables} -D OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null || true
           ${iptables} -F ${chain} 2>/dev/null || true
           ${iptables} -X ${chain} 2>/dev/null || true
+          ${ip6tables} -D OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null || true
+          ${ip6tables} -F ${chain} 2>/dev/null || true
+          ${ip6tables} -X ${chain} 2>/dev/null || true
         '';
       };
     };
