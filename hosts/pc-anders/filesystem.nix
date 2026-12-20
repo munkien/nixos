@@ -114,6 +114,9 @@ in {
         description = "Cap /dev/shm tmpfs at 4G";
         wantedBy = ["sysinit.target"];
         before = ["sysinit.target"];
+        # Without this, systemd adds an implicit After=sysinit.target, which
+        # conflicts with Before=sysinit.target and drops the start job.
+        unitConfig.DefaultDependencies = false;
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
