@@ -129,6 +129,7 @@ in
                   (bm "NixOS Plasma Manager Search" "https://nix-community.github.io/plasma-manager/options.xhtml" ["nix" "dev"])
                   (bm "NixOS Home Manager Search" "https://home-manager-options.extranix.com/" ["nix" "dev"])
                   (bm "NixOS Noogle Search" "https://noogle.dev/" ["nix" "dev"])
+                  (bm "Paseo Tasks" "https://app.paseo.sh/h/srv_nkODiCmliYW9/plugin/better-paseo/surface/tasks" [])
                   {
                     name = "Midtfyns Festival";
                     bookmarks = [
