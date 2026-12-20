@@ -5,17 +5,19 @@
 }: let
   cfg = config.my.services;
 
-  # One declaration per service: which ports it needs open, and (optionally)
-  # which public hostname should reverse-proxy to it.
+  # One declaration per service: which ports are directly reachable, and
+  # (optionally) which public hostname should reverse-proxy to it.
   serviceType = lib.types.submodule {
     options = {
       ports = lib.mkOption {
         type = lib.types.listOf lib.types.port;
         default = [];
         description = ''
-          Ports to open in the firewall. For a service using
+          Ports to open directly in the firewall. For a service using
           network_mode = "host", these are the ports the process itself binds.
           For a bridged container, list the host side of each published port.
+          Proxy-backed services leave this empty: their target is `proxyPort`,
+          bound to loopback, and only Caddy is reachable from outside the host.
         '';
       };
 
@@ -31,8 +33,9 @@
         example = "ha.munkie.dk";
         description = ''
           Public hostname. When set, a Caddy virtual host is generated that
-          reverse-proxies to 127.0.0.1:<proxyPort>. Requires caddy to be
-          imported by the host.
+          reverse-proxies to 127.0.0.1:<proxyPort> (or the first of `ports`).
+          Protected by Authelia forward_auth unless `forwardAuth = false`.
+          Requires caddy to be imported by the host.
         '';
       };
 
@@ -45,8 +48,30 @@
           is published to a different host port.
         '';
       };
+
+      forwardAuth = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Put the generated Caddy virtual host behind Authelia forward_auth.
+          Only the Authelia portal itself sets this to false: protecting its
+          own vhost would redirect the login page back to itself.
+        '';
+      };
     };
   };
+
+  # Authelia's port is declared in my.services like every other exposure.
+  # Fall back to its conventional port when evaluating without an authelia
+  # declaration (where no vhost should be using forward_auth anyway).
+  autheliaPort = let
+    authelia = cfg.authelia or null;
+  in
+    if authelia != null && authelia.proxyPort != null
+    then authelia.proxyPort
+    else if authelia != null && authelia.ports != []
+    then builtins.head authelia.ports
+    else 9091;
 in {
   options.my.services = lib.mkOption {
     type = lib.types.attrsOf serviceType;
@@ -79,7 +104,15 @@ in {
           `ports` (if it uses network_mode = "host").
         '';
       })
-      cfg;
+      cfg
+      ++ lib.optional (lib.any (s: s.hostname != null && s.forwardAuth) (lib.attrValues cfg)) {
+        assertion = cfg ? authelia && cfg.authelia.hostname != null;
+        message = ''
+          A my.services hostname requests Authelia forward_auth, but
+          my.services.authelia is not declared with a hostname. Declare the
+          Authelia portal so forward_auth has a login portal to redirect to.
+        '';
+      };
 
     networking.firewall.allowedTCPPorts =
       lib.concatMap (s: s.ports) (lib.attrValues cfg);
@@ -92,12 +125,20 @@ in {
         _name: s:
           lib.optionalAttrs (s.hostname != null) {
             ${s.hostname} = {
-              extraConfig = ''
-                reverse_proxy 127.0.0.1:${toString (
+              extraConfig = let
+                proxyTarget = toString (
                   if s.proxyPort != null
                   then s.proxyPort
                   else builtins.head s.ports
-                )}
+                );
+                forwardAuth = lib.optionalString s.forwardAuth ''
+                  forward_auth 127.0.0.1:${toString autheliaPort} {
+                    uri /api/authz/forward-auth
+                    copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+                  }
+                '';
+              in ''
+                ${forwardAuth}reverse_proxy 127.0.0.1:${proxyTarget}
               '';
             };
           }

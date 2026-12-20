@@ -85,9 +85,11 @@ in {
       environmentFiles = [
         config.age.secrets."frigate".path
       ];
+      # Loopback only: only Caddy reaches the web UI (and Gatus checks it on
+      # localhost). There is no direct firewall opening for these ports.
       publishPorts = [
-        "8554:8554"
-        "5000:5000"
+        "127.0.0.1:8554:8554"
+        "127.0.0.1:5000:5000"
       ];
       networks = ["internal_net"];
     };

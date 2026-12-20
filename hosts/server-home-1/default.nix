@@ -79,23 +79,30 @@
     #   ialarm2mqtt      -- publishes to mosquitto, exposes nothing.
     #   matterjs-server  -- network = host, UDP discovery on 5540/5353.
     services = {
-      # --- reverse-proxied by Caddy ---
+      # --- reverse-proxied by Caddy, protected by Authelia 2FA ---
+      # No `ports`: these are not opened in the firewall. Caddy reaches the
+      # service on loopback (HA shares the host netns; Frigate's container
+      # ports are published on 127.0.0.1).
       homeassistant = {
-        ports = [8123];
         hostname = "ha.munkie.dk";
         proxyPort = 8123;
       };
       frigate = {
-        # 8554 is the RTSP restream; 1984 is go2rtc.
-        ports = [5000 8554 1984];
         hostname = "frigate.munkie.dk";
         proxyPort = 5000;
       };
 
-      # --- LAN only ---
+      # The Authelia portal is itself proxied by Caddy, but must not be
+      # behind forward_auth or the login page would redirect to itself.
+      authelia = {
+        hostname = "authelia.munkie.dk";
+        proxyPort = 9091;
+        forwardAuth = false;
+      };
+
+      # --- LAN only (direct firewall openings) ---
       paseo.ports = [6767];
       gatus.ports = [8080];
-      authelia.ports = [9091]; # HTTP only; 9091 is not a UDP service
       mosquitto.ports = [1883];
       zigbee2mqtt.ports = [8321];
       # matterjs-server is NOT declared here: it runs with network_mode = "host"

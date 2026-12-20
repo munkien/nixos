@@ -9,6 +9,10 @@
 
     server:
       address: 'tcp://0.0.0.0:9091'
+      endpoints:
+        authz:
+          forward-auth:
+            implementation: 'ForwardAuth'
 
     log:
       level: info
@@ -63,7 +67,9 @@ in {
   # The remaining writable path is /var/lib/authelia, which holds authelia's own
   # state (db.sqlite3, notifications).
 
-  # Exposure (firewall) is declared by the host via my.services.
+  # Exposure (firewall + Caddy vhost) is declared by the host via my.services.
+  # The container port is published on loopback only so Caddy can reach it
+  # without exposing Authelia's HTTP port on the network.
 
   age.secrets."authelia_env" = {
     rekeyFile = ../../secrets/services/authelia_env.age;
@@ -106,7 +112,7 @@ in {
       ];
 
       publishPorts = [
-        "9091:9091"
+        "127.0.0.1:9091:9091"
       ];
     };
     # arion wired every container behind network-online.target; quadlet adds no
