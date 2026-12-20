@@ -147,6 +147,14 @@ in
                   (bm "NixOS Noogle Search" "https://noogle.dev/" ["nix" "dev"])
                 ];
               }
+              {
+                name = "Midtfyns Festival";
+                toolbar = true;
+                bookmarks = [
+                  (bm "Asana" "https://app.asana.com/" ["work"])
+                  (bm "Teams" "https://teams.microsoft.com/" ["work"])
+                ];
+              }
             ];
           };
         };
