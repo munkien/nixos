@@ -3,11 +3,14 @@ _: {
   services.fail2ban = {
     enable = true;
 
-    # Never ban your own local networks
+    # Never ban your own local networks or Tailscale clients
     ignoreIP = [
       "127.0.0.0/8"
       "10.0.0.0/8"
       "192.168.0.0/16"
+      # Tailscale clients: CGNAT IPv4 range and Tailscale's IPv6 ULA prefix
+      "100.64.0.0/10"
+      "fd7a:115c:a1e0::/48"
     ];
 
     # 2. Define the jail targeting your Caddy logs
