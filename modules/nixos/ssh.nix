@@ -7,7 +7,16 @@ _: {
       PermitRootLogin = "no";
       PubkeyAuthentication = true;
     };
+    # This is the single source of truth for host keys. NixOS concatenates
+    # `hostKeys` lists across modules, so declaring a path in two modules
+    # advertises the same key twice and the client warns:
+    #   client_input_hostkeys: received duplicated ... host key
     hostKeys = [
+      {
+        path = "/persist/etc/ssh/ssh_host_rsa_key";
+        type = "rsa";
+        bits = 4096;
+      }
       {
         path = "/persist/etc/ssh/ssh_host_ed25519_key";
         type = "ed25519";
