@@ -1,16 +1,4 @@
-{inputs, ...}: {
-  age.generators.alnum-ntfy = _: ''
-    printf "https://ntfy.sh/"
-    head /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32
-  '';
-
-  age.secrets.vector-uri = {
-    rekeyFile = "${inputs.self}/secrets/common/vector-uri.age";
-    mode = "0400";
-    generator.script = "alnum-ntfy";
-    owner = "vector";
-  };
-
+_: {
   users.users.vector = {
     isSystemUser = true;
     group = "vector";
@@ -48,27 +36,9 @@
           '';
         };
 
-        map_priority = {
-          type = "remap";
-          inputs = ["error_filter"];
-          source = ''
-            # Journald: 0=Emerg, 1=Alert, 2=Crit, 3=Err
-            # Ntfy:     5=Urgent, 4=High,  3=Default, 2=Low
-
-            p = to_int(.priority) ?? 3
-
-            # Mapping
-            if p == 0 { .ntfy_priority = 5 }      # Emergency -> Urgent
-            else if p == 1 { .ntfy_priority = 5 } # Alert     -> Urgent
-            else if p == 2 { .ntfy_priority = 4 } # Critical  -> High
-            else if p == 3 { .ntfy_priority = 3 } # Error     -> Default
-            else { .ntfy_priority = 2 }           # Warning   -> Low
-          '';
-        };
-
         rate_limit = {
           type = "throttle";
-          inputs = ["map_priority"];
+          inputs = ["error_filter"];
           window_secs = 3456;
           threshold = 10;
         };

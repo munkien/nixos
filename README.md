@@ -25,7 +25,7 @@ This repository houses the strictly declarative, multi-architecture configuratio
 ├── users/                 # System user configuration
 │   └── munkien/           # User 'munkien' profile, public keys, home-manager payload
 ├── secrets/               # Encrypted (agenix/agenix-rekey) secret SOURCES
-│   ├── common/            #   used by 2+ hosts (tailscale, vector-uri)
+│   ├── common/            #   used by 2+ hosts (tailscale)
 │   ├── services/          #   single-service secrets (caddy, frigate, authelia, ...)
 │   └── hosts/<host>/      #   host-only secrets (e.g. pc-anders wifi)
 └── justfile               # Deployment & maintenance recipes (test/switch/deploy/update)
