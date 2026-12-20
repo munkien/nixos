@@ -13,7 +13,9 @@ in
     # invocation, so using it as a login command means a network fetch and
     # sometimes a multi-minute rebuild before the daemon is up. The flake input
     # pins a revision instead, and the same store path is shared with `nix run`.
-    home.packages = [paseo];
+    # Paseo's plugin installer acquires/checks npm plugins with `npm` from the
+    # daemon's PATH; Paseo bundles Node for itself, but not npm.
+    home.packages = [paseo pkgs.nodejs_22];
 
     # A user service rather than `my.user.autostart`: autostart entries are
     # launched once by the session with no supervision, while the daemon is
