@@ -17,6 +17,17 @@
       widgets = [
         "org.kde.plasma.kickoff"
         "org.kde.plasma.appmenu"
+        {
+          name = "org.kde.plasma.quicklaunch";
+          config.General.launchers = [
+            "applications:io.github.cboxdoerfer.FSearch.desktop"
+            "applications:codium.desktop"
+            "applications:com.heroicgameslauncher.hgl.desktop"
+            "applications:steam.desktop"
+            "applications:discord.desktop"
+            "applications:spotify.desktop"
+          ];
+        }
         "org.kde.plasma.panelspacer"
         "org.kde.plasma.systemtray"
         "org.kde.plasma.digitalclock"
@@ -53,6 +64,18 @@ in {
     home.packages = with pkgs; [
       wl-clipboard
     ];
+
+    # Hidden launcher that only exists to carry the Meta+F command shortcut
+    # declared in programs.plasma.configFile."kglobalshortcutsrc" above.
+    xdg.dataFile."applications/fsearch-shortcut.desktop".text = ''
+      [Desktop Entry]
+      Exec=${pkgs.fsearch}/bin/fsearch
+      Name=FSearch
+      NoDisplay=true
+      StartupNotify=false
+      Type=Application
+      X-KDE-GlobalAccel-CommandShortcut=true
+    '';
 
     programs.plasma = {
       enable = true;
@@ -109,6 +132,13 @@ in {
       };
 
       configFile = {
+        # Command shortcut for launching FSearch (KDE's "Custom Shortcuts"
+        # scheme: a desktop file marked X-KDE-GlobalAccel-CommandShortcut plus
+        # an _launch entry in kglobalshortcutsrc).
+        "kglobalshortcutsrc"."fsearch-shortcut.desktop" = {
+          _k_friendly_name = "FSearch";
+          _launch = "Meta+F,none,Open FSearch";
+        };
         "kdeglobals"."KDE"."widgetStyle" = "Breeze";
         "klipperrc"."General" = {
           "MaxClipItems" = 100;
@@ -133,6 +163,11 @@ in {
           "confirmLogout" = false;
           "offerShutdown" = true;
         };
+        "baloofilerc"."Basic Settings" = {
+          # FSearch (filename index, Everything-like) replaces Baloo's file
+          # search daemon; kde-baloo.service refuses to start when false.
+          "Indexing-Enabled" = false;
+        };
         "baloofilerc"."General" = {
           "exclude folders" = "${config.home.homeDirectory}/.cache/,${config.home.homeDirectory}/.nix-profile/,${config.home.homeDirectory}/.local/state/,${config.home.homeDirectory}/.cargo/";
           "exclude filters" = "*~,*.part,*.o,*.la,*.lo,*.loT,*.moc,moc_*.cpp,qrc_*.cpp,ui_*.h,cmake_install.cmake,CMakeCache.txt,CTestTestfile.cmake,libtool,config.status,confdefs.h,autom4te,conftest,confstat,Makefile.am,*.gcode,.ninja_deps,.ninja_log,build.ninja,*.nix,node_modules,build,target";
@@ -141,6 +176,7 @@ in {
       };
 
       shortcuts = {
+        # (Meta+F is a kglobalshortcutsrc command shortcut, see configFile.)
         "klipper"."Show Clipboard at Mouse Position" = "Meta+V";
         "spectacle" = {
           "Launch" = "Meta+Print";
