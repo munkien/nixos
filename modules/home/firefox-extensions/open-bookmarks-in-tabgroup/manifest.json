@@ -1,0 +1,36 @@
+{
+  "author": "igorlogius",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{09c2ee9a-e0e2-4e58-bd16-3905fbb3cdf8}",
+      "strict_min_version": "139.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "homepage_url": "https://github.com/igorlogius/webextensions/tree/main/sources/open-bookmarks-in-tabgroup",
+  "background": {
+    "scripts": ["install.js", "background.js"]
+  },
+  "icons": {
+    "256": "icon.png"
+  },
+  "description": "Open a bookmark folder as a tabgroup",
+  "manifest_version": 2,
+  "name": "Open Bookmarks in Tabgroup",
+  "options_ui": {
+    "page": "options.html",
+    "browser_style": false
+  },
+  "permissions": [
+    "bookmarks",
+    "contextualIdentities",
+    "cookies",
+    "menus",
+    "storage",
+    "tabGroups",
+    "tabs"
+  ],
+  "version": "1.3.1.1"
+}

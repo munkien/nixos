@@ -32,6 +32,39 @@
     "privacy.userContext.ui.enabled" = true;
   };
 
+  # Upstream "Open Bookmarks in Tabgroup" only accepts http(s) bookmarks.
+  # Patch it to understand ext+container: URLs so a folder of container
+  # bookmarks opens as a tab group in the right containers.
+  openBookmarksTabgroup = pkgs.stdenvNoCC.mkDerivation {
+    pname = "firefox-open-bookmarks-in-tabgroup";
+    version = "1.3.1+munkien.1";
+
+    src = pkgs.fetchFromGitHub {
+      owner = "igorlogius";
+      repo = "webextensions";
+      rev = "d595e6ff83bba70348f04e5199ab0105d09ac564";
+      hash = "sha256-9fKiM70y8I9bdlVlXXR4dx2LlROx6BC3WmioeBt7ppg=";
+    };
+
+    nativeBuildInputs = [pkgs.zip];
+
+    postPatch = ''
+      cp ${./firefox-extensions/open-bookmarks-in-tabgroup/background.js} sources/open-bookmarks-in-tabgroup/background.js
+      cp ${./firefox-extensions/open-bookmarks-in-tabgroup/manifest.json} sources/open-bookmarks-in-tabgroup/manifest.json
+    '';
+
+    buildPhase = ''
+      runHook preBuild
+      mkdir -p "$out/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
+      (cd sources/open-bookmarks-in-tabgroup && zip -qr "$out/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/{09c2ee9a-e0e2-4e58-bd16-3905fbb3cdf8}.xpi" .)
+      runHook postBuild
+    '';
+
+    dontInstall = true;
+    dontFixup = true;
+    passthru.addonId = "{09c2ee9a-e0e2-4e58-bd16-3905fbb3cdf8}";
+  };
+
   # Bookmark helper: bm "Name" "https://..." [ "tag" ]
   bm = name: url: tags: {inherit name url tags;};
 
@@ -61,6 +94,8 @@ in
 
       nativeMessagingHosts = [pkgs.kdePackages.plasma-browser-integration];
 
+      globalExtensions = [openBookmarksTabgroup];
+
       policies = {
         DisplayBookmarksToolbar = "always";
         DisableMasterPasswordCreation = true;
@@ -81,7 +116,6 @@ in
           "uBlock0@raymondhill.net" = amo "ublock-origin";
           "@testpilot-containers" = amo "multi-account-containers";
           "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}" = amo "open-url-in-container";
-          "{09c2ee9a-e0e2-4e58-bd16-3905fbb3cdf8}" = amo "open-bookmarks-in-tabgroup";
         };
       };
 
