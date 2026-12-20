@@ -81,6 +81,7 @@ in
           "uBlock0@raymondhill.net" = amo "ublock-origin";
           "@testpilot-containers" = amo "multi-account-containers";
           "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}" = amo "open-url-in-container";
+          "{09c2ee9a-e0e2-4e58-bd16-3905fbb3cdf8}" = amo "open-bookmarks-in-tabgroup";
         };
       };
 
@@ -124,14 +125,25 @@ in
                   (bm "ChatGPT" "https://chatgpt.com/" [])
                   (bm "Actual Budget" "https://vehement-jaguar.pikapod.net/budget" [])
                   (bm "Stardew Valley Expanded Wiki" "https://stardewvalleyexpanded.wiki.gg/" ["gaming" "wiki"])
-                  (bm "YouTube" "https://youtube.com/" ["entertainment"])
-                  (bm "HBO" "https://hbomax.com/" ["entertainment"])
-                  (bm "Netflix" "https://netflix.com/" ["entertainment"])
-                  (bm "NixOS Search" "https://search.nixos.org/packages" ["nix" "dev"])
-                  (bm "NixOS Plasma Manager Search" "https://nix-community.github.io/plasma-manager/options.xhtml" ["nix" "dev"])
-                  (bm "NixOS Home Manager Search" "https://home-manager-options.extranix.com/" ["nix" "dev"])
-                  (bm "NixOS Noogle Search" "https://noogle.dev/" ["nix" "dev"])
                   (bm "Paseo Tasks" "https://app.paseo.sh/h/srv_nkODiCmliYW9/plugin/better-paseo/surface/tasks" [])
+                  {
+                    name = "Streaming";
+                    bookmarks = [
+                      (bm "YouTube" "https://youtube.com/" ["entertainment"])
+                      (bm "HBO" "https://hbomax.com/" ["entertainment"])
+                      (bm "Netflix" "https://netflix.com/" ["entertainment"])
+                      (bm "TV2 Play" "https://play.tv2.dk/" ["entertainment"])
+                    ];
+                  }
+                  {
+                    name = "NixOS";
+                    bookmarks = [
+                      (bm "NixOS Search" "https://search.nixos.org/packages" ["nix" "dev"])
+                      (bm "NixOS Plasma Manager Search" "https://nix-community.github.io/plasma-manager/options.xhtml" ["nix" "dev"])
+                      (bm "NixOS Home Manager Search" "https://home-manager-options.extranix.com/" ["nix" "dev"])
+                      (bm "NixOS Noogle Search" "https://noogle.dev/" ["nix" "dev"])
+                    ];
+                  }
                   {
                     name = "Midtfyns Festival";
                     bookmarks = [
