@@ -137,9 +137,11 @@ in
       };
 
       profiles = {
-        Home = {
+        # Developer Edition ignores the usual default profile marker and
+        # selects the profile named "dev-edition-default".
+        "dev-edition-default" = {
           id = 0;
-          name = "Home";
+          name = "dev-edition-default";
           path = "munkien";
           isDefault = true;
           settings = commonSettings;
