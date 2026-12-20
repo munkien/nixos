@@ -11,7 +11,7 @@
     installation_mode = "force_installed";
   };
 
-  # Prefs shared by every profile.
+  # Prefs for the Firefox profile.
   commonSettings = {
     "extensions.activeThemeID" = "firefox-compact-dark@mozilla.org";
     "widget.use-xdg-desktop-portal.file-picker" = 1;
@@ -73,16 +73,6 @@
   bmc = container: name: url: tags: {
     inherit name tags;
     url = "ext+container:name=${lib.escapeURL container}&url=${lib.escapeURL url}";
-  };
-
-  # Desktop launcher for a given profile name.
-  mkLauncher = profile: genericName: {
-    name = "Firefox — ${profile}";
-    inherit genericName;
-    exec = ''firefox -P "${profile}" -no-remote %U'';
-    icon = "firefox";
-    terminal = false;
-    categories = ["Network" "WebBrowser"];
   };
 in
   lib.mkIf osConfig.my.desktop.enable {
@@ -191,79 +181,17 @@ in
                       (bmc "Midtfyns Festival" "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
                     ];
                   }
+                  {
+                    name = "Work";
+                    bookmarks = [
+                      (bmc "Arbejde" "Outlook Live" "https://outlook.live.com/mail/" ["work"])
+                    ];
+                  }
                 ];
               }
             ];
           };
         };
-
-        Work = {
-          id = 1;
-          name = "Work";
-          path = "work";
-          settings = commonSettings;
-        };
-
-        Midtfyns = {
-          id = 2;
-          name = "Midtfyns Festival";
-          path = "midtfyns";
-          settings = commonSettings;
-
-          bookmarks = {
-            force = true;
-            settings = [
-              {
-                name = "Workspace";
-                toolbar = true;
-                bookmarks = [
-                  (bmc "Midtfyns Festival" "Asana" "https://app.asana.com/" ["work"])
-                  (bmc "Midtfyns Festival" "Outlook" "https://outlook.office.com/mail/" ["work"])
-                  (bmc "Midtfyns Festival" "Teams" "https://teams.microsoft.com/" ["work"])
-                ];
-              }
-              {
-                name = "Development";
-                toolbar = true;
-                bookmarks = [
-                  (bmc "Midtfyns Festival" "MailTrap" "https://mailtrap.io/sandboxes/4555739/settings" ["dev"])
-                  (bmc "Midtfyns Festival" "Claude" "https://claude.ai/" ["dev"])
-                ];
-              }
-              {
-                name = "Sandbox Bagland";
-                toolbar = true;
-                bookmarks = [
-                  (bmc "Midtfyns Festival" "Front" "https://mf-bagland-staging.azurewebsites.net/" ["dev"])
-                  (bmc "Midtfyns Festival" "Admin" "https://mf-bagland-staging.azurewebsites.net/admin" ["dev"])
-                  (bmc "Midtfyns Festival" "GitHub Repo" "https://github.com/Midtfyns-festival/Bagland" ["dev" "github"])
-                ];
-              }
-            ];
-          };
-        };
-
-        H = {
-          id = 3;
-          name = "H";
-          path = "h";
-          settings = commonSettings;
-        };
-      };
-    };
-
-    xdg.desktopEntries = {
-      firefox-work = mkLauncher "Work" "Work Browser";
-      firefox-midtfyns = mkLauncher "Midtfyns Festival" "Midtfyns Browser";
-      firefox-h = mkLauncher "H" "H Browser";
-
-      firefox-profile-manager = {
-        name = "Firefox — Profile Manager";
-        genericName = "Manage Firefox Profiles";
-        exec = "firefox -P";
-        icon = "firefox";
-        terminal = false;
-        categories = ["Network" "WebBrowser"];
       };
     };
   }
