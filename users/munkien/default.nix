@@ -13,15 +13,11 @@
 
   my.user = {
     developer.enable = true;
-    autostart = lib.mkIf config.my.desktop.enable [
-      "spotify"
-      "vscodium"
-      "discord"
-      "steam"
-      # lutris and heroic are started by hand: autostarting yet more
-      # Electron/CEF apps added to the memory pressure behind the
-      # 2026-12-13 freeze.
-    ];
+    # Nothing starts automatically at login: codium, spotify, discord and
+    # steam are launched from the top panel's quick launch widget instead, so
+    # they no longer use RAM from boot. lutris and heroic are started by hand
+    # for the same reason (see the 2026-12-13 freeze).
+    autostart = lib.mkIf config.my.desktop.enable [];
   };
 
   users.users.munkien = {
