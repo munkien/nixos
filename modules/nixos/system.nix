@@ -37,18 +37,25 @@
       settings.OOM.DefaultMemoryPressureDurationSec = "15s";
     };
 
-    # Desktop apps live in user slices, so kill there first at 60% pressure;
-    # root/system keep the 80% default as a last resort. The root slice also
-    # kills when zram swap is nearly full (SwapUsedLimit, default 90%).
+    # Desktop apps live in user slices, so the user slice is where oomd acts;
+    # its threshold is 80% pressure. Root/system keep the default as a last
+    # resort. The root slice also kills when zram swap is nearly full
+    # (SwapUsedLimit, default 90%).
     slices = {
       "-".sliceConfig.ManagedOOMSwap = "kill";
-      "user".sliceConfig.ManagedOOMMemoryPressureLimit = "60%";
+      "user".sliceConfig.ManagedOOMMemoryPressureLimit = "80%";
     };
-    user.units."slice".text = lib.mkForce ''
-      [Slice]
-      ManagedOOMMemoryPressure=kill
-      ManagedOOMMemoryPressureLimit=60%
-    '';
+    user = {
+      # Soft ceiling for user applications: above 16G the kernel reclaims cold
+      # pages to zram instead of letting the whole machine stall. This does not
+      # kill anything; systemd-oomd remains the emergency brake.
+      slices."app".sliceConfig.MemoryHigh = "16G";
+      units."slice".text = lib.mkForce ''
+        [Slice]
+        ManagedOOMMemoryPressure=kill
+        ManagedOOMMemoryPressureLimit=80%
+      '';
+    };
 
     services = {
       atop.environment = {
