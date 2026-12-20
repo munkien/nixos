@@ -105,42 +105,60 @@ in {
     interval = "weekly";
   };
 
-  systemd.services.bcachefs-infrastructure = {
-    description = "Apply bcachefs infrastructure options";
-    path = [pkgs.bcachefs-tools];
-    script = ''
-      echo "bcachefs infrastructure"
-      POOL="/mnt/bcachefs"
+  systemd = {
+    services = {
+      # Cap RAM-backed POSIX shared memory (Electron/Chromium, ML runtimes):
+      # systemd mounts /dev/shm itself at 50% of RAM (16G) and ignores an fstab
+      # entry, so remount it early at 4G via a oneshot instead.
+      dev-shm-size = {
+        description = "Cap /dev/shm tmpfs at 4G";
+        wantedBy = ["sysinit.target"];
+        before = ["sysinit.target"];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.util-linux}/bin/mount -o remount,size=4G,mode=1777,nosuid,nodev /dev/shm";
+        };
+      };
 
-      # Ensure the directories exist
-      mkdir -p $POOL/{@scratch,@home,@persist,@nix,@log}
+      bcachefs-infrastructure = {
+        description = "Apply bcachefs infrastructure options";
+        path = [pkgs.bcachefs-tools];
+        script = ''
+          echo "bcachefs infrastructure"
+          POOL="/mnt/bcachefs"
 
-      bcachefs set-fs-option \
-        --metadata_target=ssd \
-        --metadata_replicas=2 \
-        --errors=fix_safe \
-        --compression=lz4 \
-        --background_compression=zstd \
-        /dev/disk/by-uuid/fe8de683-7e92-4cc0-ace2-8ce2bccfa296 || true
+          # Ensure the directories exist
+          mkdir -p $POOL/{@scratch,@home,@persist,@nix,@log}
 
-      bcachefs set-file-option --data_replicas=1 --promote_target=ssd  --foreground_target=sata --background_target=hdd $POOL/@scratch || true
-      bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=hdd $POOL/@home || true
-      bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=hdd $POOL/@persist || true
-      bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=ssd $POOL/@nix || true
-      bcachefs set-file-option --data_replicas=1 --promote_target=sata --foreground_target=sata --background_target=hdd $POOL/@log || true
-    '';
-    serviceConfig = {
-      Type = "oneshot";
-      User = "root";
+          bcachefs set-fs-option \
+            --metadata_target=ssd \
+            --metadata_replicas=2 \
+            --errors=fix_safe \
+            --compression=lz4 \
+            --background_compression=zstd \
+            /dev/disk/by-uuid/fe8de683-7e92-4cc0-ace2-8ce2bccfa296 || true
+
+          bcachefs set-file-option --data_replicas=1 --promote_target=ssd  --foreground_target=sata --background_target=hdd $POOL/@scratch || true
+          bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=hdd $POOL/@home || true
+          bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=hdd $POOL/@persist || true
+          bcachefs set-file-option --data_replicas=2 --promote_target=ssd  --foreground_target=ssd --background_target=ssd $POOL/@nix || true
+          bcachefs set-file-option --data_replicas=1 --promote_target=sata --foreground_target=sata --background_target=hdd $POOL/@log || true
+        '';
+        serviceConfig = {
+          Type = "oneshot";
+          User = "root";
+        };
+      };
     };
-  };
 
-  systemd.timers.bcachefs-infrastructure = {
-    description = "Timer to delay bcachefs infrastructure setup after boot";
-    wantedBy = ["timers.target"];
-    timerConfig = {
-      OnBootSec = "120";
-      Unit = "bcachefs-infrastructure.service";
+    timers.bcachefs-infrastructure = {
+      description = "Timer to delay bcachefs infrastructure setup after boot";
+      wantedBy = ["timers.target"];
+      timerConfig = {
+        OnBootSec = "120";
+        Unit = "bcachefs-infrastructure.service";
+      };
     };
   };
 

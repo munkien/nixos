@@ -160,5 +160,8 @@
       "net.core.default_qdisc" = "fq";
       "net.ipv4.tcp_congestion_control" = "bbr";
     };
+
+    # Cap RAM-backed /tmp (the fleet default is 50% of RAM, 16G here).
+    tmp.tmpfsSize = lib.mkForce "8G";
   };
 }
