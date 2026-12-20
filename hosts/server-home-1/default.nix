@@ -8,7 +8,7 @@
     ../../users/munkien
     ./filesystem.nix
 
-    # SSH key auto-loading configuration
+    # Shared fleet profile options (`my.role`, `my.services`, ...)
     ../../modules/nixos/profile.nix
 
     # Quadlet: declares Podman containers as systemd units. This module is the
@@ -160,11 +160,8 @@
   boot.kernelPackages = pkgs.linuxPackages_latest;
   age.rekey.hostPubkey = lib.strings.trim (builtins.readFile ./hostPubkey.pub);
 
-  # Enable SSH key auto-loading on login
-  my.sshKeyAutoLoad = {
-    enable = true;
-    keys = "/home/munkien/.ssh/id_ed25519";
-  };
+  # `my.sshKeyAutoLoad` is intentionally not enabled: this host is headless, so
+  # there is no graphical session for ksshaskpass to prompt for the passphrase.
 
   # Sleep and hibernation
   systemd.targets = {
