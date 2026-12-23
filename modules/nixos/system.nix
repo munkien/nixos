@@ -12,7 +12,12 @@
     locate = {
       enable = true;
       package = pkgs.plocate;
-      interval = "hourly";
+      # Daily, and without walking the pool once per bind mount: /home,
+      # /persist, /scratch and /nix are all binds of /mnt/bcachefs, so the
+      # hourly unpruned run read the same tree several times over while fsearch
+      # was indexing it as well.
+      interval = "daily";
+      pruneBindMounts = true;
     };
 
     tuned = {
@@ -62,6 +67,12 @@
         LOGINTERVAL = "15";
         LOGGENERATIONS = "7";
       };
+      # /etc/machine-id is bind-mounted from /persist by preservation.nix
+      # (inInitrd = true). Do NOT also set environment.etc."machine-id":
+      # setup-etc.pl then tries to atomically rename a tmpfs-root temp file
+      # onto the *separate* /persist mount, which fails with EXDEV ("could not
+      # create symlink /etc/machine-id") and aborts activation with status 4.
+      # Committing is disabled so early boot cannot overwrite the persisted ID.
       systemd-machine-id-commit.enable = false;
     };
   };

@@ -34,7 +34,7 @@
   # The result is the plain `claude-desktop` package — the app does not need an
   # FHS root to run, so upstream's `-with-fhs` variant is not used.
   mkClaudeDesktop = pkgs: let
-    upstream = inputs.claude-desktop.packages.${pkgs.system};
+    upstream = inputs.claude-desktop.packages.${pkgs.stdenv.hostPlatform.system};
   in
     pkgs.callPackage "${inputs.claude-desktop}/pkgs/claude-desktop.nix" {
       inherit (upstream) patchy-cnb;
@@ -44,11 +44,16 @@
 
   mkHost = name:
     inputs.nixpkgs.lib.nixosSystem {
-      system = platforms.${name};
       specialArgs = {inherit inputs;};
       modules = [
         ../hosts/${name}
         {networking.hostName = name;}
+        # Set hostPlatform rather than passing `system =`: `system` only sets
+        # nixpkgs.system, which nixos-facter's mkDefault hostPlatform (from
+        # facter.json) silently overrode, so the table above decided nothing.
+        # At normal priority the table wins, and a facter.json that disagrees
+        # is no longer picked up without anyone noticing.
+        {nixpkgs.hostPlatform = platforms.${name};}
         (inputs.import-tree ../modules/nixos)
         # `_module.args` rather than `specialArgs` so the package is evaluated
         # from the host's own `pkgs`, which is the only way the unfree

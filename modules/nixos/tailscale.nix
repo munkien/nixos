@@ -10,7 +10,6 @@
     useRoutingFeatures = "client";
     authKeyFile = config.age.secrets.tailscale-authkey.path;
     extraUpFlags = ["--ssh" "--accept-dns=true"];
-    authKeyParameters.ephemeral = true;
   };
 
   age.secrets.tailscale-authkey = {
@@ -21,11 +20,5 @@
   networking.firewall = {
     trustedInterfaces = ["tailscale0"];
     allowedUDPPorts = [config.services.tailscale.port];
-  };
-
-  preservation.preserveAt."/persist" = {
-    directories = [
-      "/var/lib/tailscale"
-    ];
   };
 }

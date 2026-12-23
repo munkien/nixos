@@ -119,6 +119,18 @@ in {
     };
     users.groups.${torrentUser} = {};
 
+    # The WebUI password (set on first login, see below), the torrent list and
+    # the resume data all live here. On a tmpfs root they were lost on every
+    # boot.
+    preservation.preserveAt."/persist".directories = [
+      {
+        directory = "/var/lib/qBittorrent";
+        user = torrentUser;
+        group = torrentUser;
+        mode = "0750";
+      }
+    ];
+
     # The client itself. nixpkgs provides a hardened unit, so there is no reason
     # to hand-roll one.
     services.qbittorrent = {
@@ -234,6 +246,10 @@ in {
         extraCommands = ''
           ${iptables} -N ${chain} 2>/dev/null || true
           ${iptables} -F ${chain}
+          # Loopback must be allowed or the WebUI is unreachable: its replies to
+          # a browser on localhost are sent by the torrent uid over `lo`, which
+          # the REJECT below otherwise drops (the connection just timed out).
+          ${iptables} -A ${chain} -o lo -j RETURN
           ${iptables} -A ${chain} -o proton0 -j RETURN
           ${iptables} -A ${chain} -j REJECT
           ${iptables} -C OUTPUT -m owner --uid-owner ${toString torrentUid} -j ${chain} 2>/dev/null \

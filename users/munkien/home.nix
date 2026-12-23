@@ -7,10 +7,6 @@
   lutris,
   ...
 }: {
-  imports = [
-    (inputs.import-tree ../../modules/home)
-  ];
-
   home = {
     username = "munkien";
     homeDirectory = "/home/munkien";

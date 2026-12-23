@@ -5,7 +5,6 @@
 in {
   environment.systemPackages = with pkgs; [
     bcachefs-tools
-    gparted
   ];
 
   boot = {
@@ -103,10 +102,13 @@ in {
       # Opret mapperne hvis de ikke findes på bcachefs
       mkdir -p $POOL/nix $POOL/persist $POOL/log $POOL/media
 
-      # Routing
-      bcachefs set-file-option --data_replicas=2 --promote_target=ssd --foreground_target=ssd --background_target=hdd $POOL/persist || true
-      bcachefs set-file-option --data_replicas=2 --promote_target=ssd --foreground_target=ssd --background_target=ssd $POOL/nix || true
-      bcachefs set-file-option --data_replicas=1 --promote_target=hdd --foreground_target=hdd --background_target=hdd $POOL/media || true
+      # Routing. Activation scripts run with a minimal PATH that does not
+      # contain bcachefs-tools, so every call goes through $TOOL: the bare
+      # `bcachefs` these lines used to call was "command not found", hidden by
+      # `|| true`, and the replica settings were never applied by this script.
+      $TOOL set-file-option --data_replicas=2 --promote_target=ssd --foreground_target=ssd --background_target=hdd $POOL/persist || true
+      $TOOL set-file-option --data_replicas=2 --promote_target=ssd --foreground_target=ssd --background_target=ssd $POOL/nix || true
+      $TOOL set-file-option --data_replicas=1 --promote_target=hdd --foreground_target=hdd --background_target=hdd $POOL/media || true
 
       # Sæt globale indstillinger for filsystemet
       $TOOL set-fs-option \

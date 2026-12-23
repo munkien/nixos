@@ -29,7 +29,7 @@ in {
     "/boot" = {
       device = "/dev/disk/by-uuid/1D9E-C58C";
       fsType = "vfat";
-      options = ["fmask=0022" "dmask=0022"];
+      options = ["fmask=0077" "dmask=0077"];
       neededForBoot = true;
     };
 
@@ -106,6 +106,13 @@ in {
   };
 
   systemd = {
+    # /scratch is a shared scratch area (world-writable), but it had no sticky
+    # bit, so any local uid -- including every service account -- could rename
+    # or replace entries it does not own, such as /scratch/ci-runner, which a
+    # root oneshot then chowns. With the sticky bit only an entry's owner (or
+    # the directory's owner) can do that, as in /tmp.
+    tmpfiles.rules = ["z /scratch 1777 - - -"];
+
     services = {
       # Cap RAM-backed POSIX shared memory (Electron/Chromium, ML runtimes):
       # systemd mounts /dev/shm itself at 50% of RAM (16G) and ignores an fstab

@@ -16,7 +16,7 @@ lib.mkIf (osConfig.my.desktop.enable && osConfig.my.user.developer.enable) {
     nixd
     direnv
     gh
-    inputs.antigravity-nix.packages.${pkgs.system}.google-antigravity-no-fhs
+    inputs.antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-no-fhs
     code-cursor
     mqttx
     # API client (Postman/Insomnia alternative). The GUI ships a .desktop

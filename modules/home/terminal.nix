@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  osConfig,
   ...
 }: {
   home.packages = with pkgs; [
@@ -40,7 +41,8 @@
 
     # 2. Terminal Emulator
     kitty = {
-      enable = true;
+      # A graphical terminal emulator: pointless on a headless host.
+      enable = osConfig.my.desktop.enable;
 
       shellIntegration = {
         enableFishIntegration = true;

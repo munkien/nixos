@@ -554,6 +554,9 @@
               default = {};
             };
           })
+          # The module preserves qBittorrent's state directory, so the synthetic
+          # host needs the option declarations it writes to.
+          inputs.preservation.nixosModules.preservation
           ../modules/nixos/proton-vpn.nix
           (_: {
             my.protonVpn = {

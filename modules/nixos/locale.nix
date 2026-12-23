@@ -19,19 +19,23 @@
   };
 
   services.timesyncd.enable = false;
-  services.chrony = {
-    enable = true;
-    initstepslew = {
-      enabled = true;
-      threshold = 1.0;
-    };
-    extraConfig = ''
-      driftfile /var/lib/chrony/drift
-      makestep 1.0 3
-      pool pool.ntp.org iburst maxsources 5
-    '';
-  };
-  networking.firewall.allowedUDPPorts = [123];
+  # The nixpkgs module already writes `makestep` and `driftfile` and uses the
+  # nixos.pool.ntp.org servers; the extraConfig that used to be here repeated
+  # both directives with different values and added a second pool. UDP 123 was
+  # also open in the firewall, but chrony is a client here (no `allow`), so
+  # nothing was listening for it.
+  services.chrony.enable = true;
+
+  # Drift file and saved RTC state; without it chrony re-learns the clock's
+  # drift from scratch after every boot.
+  preservation.preserveAt."/persist".directories = [
+    {
+      directory = "/var/lib/chrony";
+      user = "chrony";
+      group = "chrony";
+      mode = "0750";
+    }
+  ];
 
   fonts = {
     enableDefaultPackages = true;

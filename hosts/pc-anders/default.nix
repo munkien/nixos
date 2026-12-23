@@ -60,6 +60,14 @@
   # users/munkien/default.nix.
   virtualisation.docker.enable = true;
   virtualisation.libvirtd.enable = true;
+
+  # Both keep their state under /var/lib, which is the 4G tmpfs root here:
+  # pulled images and VM definitions disappeared on every reboot, and one large
+  # `docker pull` could fill `/` and take the session down with it.
+  preservation.preserveAt."/persist".directories = [
+    "/var/lib/docker"
+    "/var/lib/libvirt"
+  ];
   boot.kernelModules = ["kvm-amd" "vhost_vsock"]; # pc-anders has a Ryzen (amdgpu) iGPU
 
   hardware = {
@@ -70,8 +78,11 @@
     graphics = {
       enable = true;
       enable32Bit = true;
+      # ROCm OpenCL for the AMD iGPU: a fact about this machine, so it lives
+      # here rather than in the fleet-wide gaming module.
       extraPackages = with pkgs; [
         rocmPackages.clr.icd
+        rocmPackages.clr
       ];
     };
     bluetooth = {
@@ -97,14 +108,6 @@
 
   # networking.hostName is set by flake-parts/hosts.nix from the directory name.
   age.rekey.hostPubkey = lib.strings.trim (builtins.readFile ./hostPubkey.pub);
-
-  # /etc/machine-id is bind-mounted from /persist by preservation.nix
-  # (inInitrd = true). Do NOT also set environment.etc."machine-id": setup-etc.pl
-  # then tries to atomically rename a tmpfs-root temp file onto the
-  # *separate* /persist mount, which fails with EXDEV ("could not create
-  # symlink /etc/machine-id") and aborts activation with status 4.
-  # Committing is disabled so early boot cannot overwrite the persisted ID.
-  systemd.services.systemd-machine-id-commit.enable = false;
 
   environment.sessionVariables = {
     LIBVA_DRIVER_NAME = "radeonsi";
