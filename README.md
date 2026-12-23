@@ -22,6 +22,7 @@ This repository houses the strictly declarative, multi-architecture configuratio
 ├── hosts/                 # Host-specific hardware, layout, and overrides
 │   ├── pc-anders/         # Workstation (x86_64, bcachefs multi-tier, Plasma 6)
 │   └── server-home-1/     # Home server (x86_64, single-pool bcachefs, Caddy/MQTT/Frigate)
+├── packages/              # Hand-written package derivations (ROCm image generation)
 ├── users/                 # System user configuration
 │   └── munkien/           # User 'munkien' profile, public keys, home-manager payload
 ├── secrets/               # Encrypted (agenix/agenix-rekey) secret SOURCES
@@ -63,6 +64,7 @@ Everything else is opt-in per host:
 | **What kind of machine this is** | `my.role = "server" \| "desktop" \| "kiosk"` |
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
+| Image generation UIs (ComfyUI Desktop + Forge WebUI, user-scoped) | `my.user.imageGeneration.enable` |
 | Container access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
 | Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |

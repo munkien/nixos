@@ -27,6 +27,10 @@
     # modules/home/paseo.nix; the package is pinned as a flake input.
     user.paseo.enable = true;
 
+    # ComfyUI Desktop + Forge WebUI, both using the ROCm-built PyTorch and the
+    # Pony Diffusion V6 XL checkpoint. See modules/home/image-generation.nix.
+    user.imageGeneration.enable = true;
+
     # Torrent traffic only. The tunnel installs no default route (table = "off")
     # and traffic is steered by uid, so Tailscale and normal desktop traffic are
     # unaffected. See modules/nixos/proton-vpn.nix.

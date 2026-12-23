@@ -82,5 +82,9 @@
     };
     preservation.url = "github:WilliButz/preservation";
     quadlet-nix.url = "github:SEIAROTg/quadlet-nix";
+    stable-diffusion-webui-nix = {
+      url = "github:Janrupf/stable-diffusion-webui-nix/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 }

@@ -126,6 +126,13 @@ in {
       url = "github:Wyze3306/BedrockOnLinux";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Nix packaging helpers for Forge WebUI (fixed Python dependency set from a
+    # pinned upstream checkout). The ROCm package itself lives in
+    # packages/image-generation.nix so it is built against this repo's nixpkgs.
+    stable-diffusion-webui-nix = {
+      url = "github:Janrupf/stable-diffusion-webui-nix/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   # Strip only the platforms that cannot run the flake-file check; the rest keep
