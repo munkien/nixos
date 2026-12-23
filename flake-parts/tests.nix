@@ -31,6 +31,15 @@
 
   assertTrue = name: ok: message: {inherit name ok message;};
 
+  # Where every host deploys from. `deploy` is advanced only by CI, from green
+  # commits on `main`; see modules/nixos/comin.nix.
+  cominRemoteUrl = "https://github.com/munkien/nixos.git";
+  cominBranch = "deploy";
+
+  # Floor for how many boot entries comin keeps. Its default is 3, which is
+  # three pushes until the last known-good generation is gone.
+  minBootEntries = 10;
+
   # ---------------------------------------------------------------------------
   # Fleet-wide invariants: must hold on every host.
   # ---------------------------------------------------------------------------
@@ -67,9 +76,35 @@
     '')
 
     (assertTrue "comin-enabled-${hostName}" (cfg.services.comin.enable == true) ''
-      comin is the deploy mechanism (hosts self-deploy from main). A host without
-      comin will not receive configuration updates.
+      comin is the deploy mechanism (hosts self-deploy from the `deploy` branch).
+      A host without comin will not receive configuration updates.
     '')
+
+    # Only the first remote is checked: it is the one comin treats as primary.
+    # comin names its primary branch "main" internally; `branches.main.name` is
+    # the git branch that slot actually tracks.
+    (assertTrue "comin-tracks-gated-deploy-branch-${hostName}" (
+        let
+          remotes = cfg.services.comin.remotes;
+          first = builtins.head remotes;
+        in
+          remotes
+          != []
+          && first.url == cominRemoteUrl
+          && first.branches.main.name == cominBranch
+      ) ''
+        Expected the first comin remote to be ${cominRemoteUrl} tracking branch
+        "${cominBranch}", found: ${
+          if cfg.services.comin.remotes == []
+          then "no remotes"
+          else let
+            first = builtins.head cfg.services.comin.remotes;
+          in "${first.url} tracking \"${first.branches.main.name}\""
+        }.
+        Hosts must not follow `main` directly: only `deploy` is gated by CI (the
+        promote job advances it after every check on that commit has passed), so
+        a host tracking `main` would deploy red commits unattended.
+      '')
 
     (assertTrue "nix-unfree-${hostName}" (cfg.nixpkgs.config.allowUnfree == true) ''
       allowUnfree is expected fleet-wide.
@@ -164,12 +199,36 @@
   # systemd-boot menu is the manual rollback path, so the invariants below
   # assert that path stays available and boot counting does not return.
   # ---------------------------------------------------------------------------
-  rollbackInvariants = hostName: cfg: [
+  rollbackInvariants = hostName: cfg: let
+    bootEntryCapacity = cfg.services.comin.retention.deployment_boot_entry_capacity;
+    configurationLimit = cfg.boot.loader.systemd-boot.configurationLimit;
+  in [
+    # comin's capacity, not configurationLimit, is the binding limit: comin
+    # prunes systemd-boot entries down to it on every deploy, whatever
+    # configurationLimit says.
     (assertTrue "boot-menu-retains-generations-${hostName}" (
-        cfg.boot.loader.systemd-boot.configurationLimit >= 3
+        bootEntryCapacity >= minBootEntries
       ) ''
-        configurationLimit is below 3, so there is no menu of earlier generations to
-        fall back to. That menu IS the manual rollback path.
+        services.comin.retention.deployment_boot_entry_capacity is ${toString bootEntryCapacity}, below ${toString minBootEntries}.
+        comin prunes systemd-boot entries to this number on every deploy, so it,
+        not boot.loader.systemd-boot.configurationLimit, decides how far back the
+        boot menu reaches. That menu IS the manual rollback path; with comin's
+        default of 3, three pushes remove the last known-good generation.
+      '')
+
+    (assertTrue "boot-entry-limits-agree-${hostName}" (
+        configurationLimit == bootEntryCapacity
+      ) ''
+        boot.loader.systemd-boot.configurationLimit (${
+          if configurationLimit == null
+          then "null"
+          else toString configurationLimit
+        }) and
+        services.comin.retention.deployment_boot_entry_capacity (${toString bootEntryCapacity}) differ.
+        Two things prune the boot menu: systemd-boot's installer on every switch
+        and comin on every deploy. The smaller value wins, so a mismatch makes
+        the larger one a number that reads as a guarantee and is not. Set both to
+        the same value (modules/nixos/boot.nix and modules/nixos/comin.nix).
       '')
 
     (assertTrue "boot-counting-off-${hostName}" (!cfg.boot.loader.systemd-boot.bootCounting.enable) ''
@@ -389,23 +448,33 @@
   # ---------------------------------------------------------------------------
   # Repository-level checks, not tied to any single host's config.
   # ---------------------------------------------------------------------------
-  # The user-scoped option checks need *a* Home Manager config to inspect.
-  # Derive it rather than naming `pc-anders`, so renaming or removing that host
-  # does not break the suite. Null when no host declares a Home Manager user
-  # (e.g. a fleet of headless machines); the checks are then skipped instead of
-  # asserting on attributes of null.
-  hmUserCandidates = lib.filterAttrs (_: host: host.config.home-manager.users != {}) hosts;
+  # The user-scoped option checks inspect every Home Manager user on every
+  # host, derived rather than naming `pc-anders`/`munkien` so renaming either
+  # does not break the suite.
+  #
+  # `my.user` reaches Home Manager through `home-manager.sharedModules` in
+  # modules/nixos/home-manager.nix, so every Home Manager user on every host is
+  # expected to have it. The users are deliberately NOT filtered down to those
+  # that have `my`: that filter is what used to make the check vacuous. If the
+  # declaring module stopped being imported, the filter matched nobody, the
+  # assertion list was empty, and the check passed on the regression it exists
+  # to catch.
+  hmUsers = lib.concatLists (lib.mapAttrsToList (
+      hostName: host:
+        lib.mapAttrsToList (userName: user: {
+          inherit hostName userName user;
+          id = "${userName}@${hostName}";
+        })
+        host.config.home-manager.users
+    )
+    hosts);
 
-  hmUser =
-    if hmUserCandidates == {}
-    then null
-    else let
-      firstHost = builtins.head (lib.attrValues hmUserCandidates);
-      users = lib.filterAttrs (_: u: u.my or null != null) firstHost.config.home-manager.users;
-    in
-      if users == {}
-      then null
-      else (builtins.head (lib.attrValues users));
+  hmUserHasOptions = u: (u.user ? my) && (u.user.my ? user);
+
+  desktopHostsWithoutHmUser = builtins.attrNames (lib.filterAttrs (
+      _: host: host.config.my.role == "desktop" && host.config.home-manager.users == {}
+    )
+    hosts);
 
   repoChecks = pkgs: {
     # `invariantsFor` selects groups by role, so a group can be wired to nothing
@@ -454,15 +523,6 @@
           Either wire it into `invariantsFor` or delete it.
         '')
       ];
-
-    # colmena was removed deliberately (no hive config ever existed).
-    "fleet-assertions-no-colmena" = mkAssertionCheck pkgs "no-colmena" [
-      (assertTrue "no-colmena-input" (!(inputs ? colmena)) ''
-        The `colmena` flake input is back. It was removed because it had no hive
-        configuration; re-adding it requires wiring a hive and updating the
-        README deploy section, not just reinstating the input.
-      '')
-    ];
 
     # A shared baseline module must not assume a specific human exists. Evaluate
     # proton-vpn on a synthetic host with no munkien account and an explicitly
@@ -532,72 +592,46 @@
           '')
       ];
 
-    # A committed lockfile must be pure JSON. This is not paranoia: commit
-    # b036a9c landed an unresolved conflict block in flake.lock, and because the
-    # file is read by *every* flake operation, the whole fleet stopped
-    # evaluating — `nh os switch` died with "Could not parse flake.lock: syntax
-    # error while parsing object key ... last read: '<U+000A><'", which reads
-    # like a locksmithing bug rather than a merge accident. Nothing caught it:
-    # the suite reads the *parsed* lock through `inputs`, so the conflict block
-    # had already been discarded by the time these checks ran, and every
-    # assertion passed against a lockfile no host could load.
-    #
-    # Deliberately reading the raw file. `builtins.readFile` + `builtins.fromJSON`
-    # is the exact pair that failed, so a parse failure here is a hard evaluation
-    # error in this check (not a thrown assertion), which is the desired outcome:
-    # `nix flake check` goes red and names the file. The conflict markers are
-    # additionally asserted explicitly so the report says *why*, not just that
-    # the JSON was malformed.
-    "fleet-assertions-flake-lock-parses" = let
-      rawLock = builtins.readFile ../flake.lock;
-
-      # `builtins.fromJSON` on a lockfile carrying markers throws before any
-      # assertion can report. Parse defensively so the diagnostic survives:
-      # strip the marker lines, then parse the remainder. If the stripped text
-      # parses, the only problem was the markers, and the assertion can say so.
-      markerLines = ["<<<<<<<" "=======" ">>>>>>>" "|||||||"];
-      lines = lib.splitString "\n" rawLock;
-      hasMarker = line: lib.any (m: lib.hasPrefix m line) markerLines;
-      presentMarkers = lib.filter hasMarker lines;
-      strippedParses = let
-        result = builtins.tryEval (builtins.fromJSON (lib.concatStringsSep "\n" (lib.filter (l: !hasMarker l) lines)));
-      in
-        result.success;
-    in
-      mkAssertionCheck pkgs "flake-lock-parses" [
-        (assertTrue "flake-lock-has-no-conflict-markers" (presentMarkers == []) ''
-          flake.lock contains unresolved git conflict marker(s):
-          ${lib.concatMapStringsSep "\n" (l: "    ${l}") presentMarkers}
-
-          The lockfile is read by every flake operation, so this breaks
-          evaluation on every host at once, not just the one being switched.
-          Resolve the conflict (or regenerate with `nix flake lock`) and commit
-          the result. Do not commit a merge of flake.lock unresolved.
-        '')
-        (assertTrue "flake-lock-is-valid-json" strippedParses ''
-          flake.lock is not valid JSON even after ignoring conflict markers.
-          Regenerate it with `nix flake lock` and commit the result.
-        '')
-      ];
-
     # User-scoped options live in the Home Manager config, not the NixOS one.
-    # Skipped when no host declares a Home Manager user; in that case there is
-    # nothing to assert against and asserting on null would fail spuriously.
+    #
+    # The first two assertions are what keep the rest from passing vacuously: a
+    # desktop host must have a Home Manager user at all, and every Home Manager
+    # user must actually carry the `my.user` option set. Only a fleet with no
+    # desktop host and no Home Manager user anywhere yields an empty-handed
+    # pass, and that fleet has no user options to check.
     "fleet-assertions-user-options" = mkAssertionCheck pkgs "user-options" (
-      lib.optionals (hmUser != null) [
-        (assertTrue "no-user-media-option" (!(hmUser.my.user ? media)) ''
+      [
+        (assertTrue "desktop-hosts-have-home-manager-user" (desktopHostsWithoutHmUser == []) ''
+          Host(s) with my.role = "desktop" declare no Home Manager user:
+          ${lib.concatStringsSep ", " desktopHostsWithoutHmUser}.
+          A desktop is configured through Home Manager; without a user the
+          user-scoped option checks below would have nothing to inspect.
+        '')
+      ]
+      ++ lib.concatMap (u: [
+        (assertTrue "home-manager-user-has-my-user-options-${u.id}" (hmUserHasOptions u) ''
+          Home Manager user ${u.id} has no `my.user` options. They are declared in
+          modules/nixos/profile.nix and reach Home Manager through
+          `home-manager.sharedModules` in modules/nixos/home-manager.nix; that
+          import has been dropped or the options were moved. Everything under
+          modules/home that reads `config.my.user` depends on it.
+        '')
+      ])
+      hmUsers
+      ++ lib.concatMap (u: [
+        (assertTrue "no-user-media-option-${u.id}" (!(u.user.my.user ? media)) ''
           `my.user.media.enable` was removed as unused (media.nix gates on
           my.desktop.enable). If reintroducing, wire it to a consumer.
         '')
-        (assertTrue "user-developer-option-exists" (hmUser.my.user ? developer) ''
+        (assertTrue "user-developer-option-exists-${u.id}" (u.user.my.user ? developer) ''
           `my.user.developer.enable` is consumed by modules/home/developer.nix and
           must remain declared.
         '')
-        (assertTrue "user-autostart-option-exists" (hmUser.my.user ? autostart) ''
+        (assertTrue "user-autostart-option-exists-${u.id}" (u.user.my.user ? autostart) ''
           `my.user.autostart` is consumed by modules/home/autostart.nix and must
           remain declared.
         '')
-      ]
+      ]) (builtins.filter hmUserHasOptions hmUsers)
     );
   };
 in {

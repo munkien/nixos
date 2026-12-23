@@ -27,7 +27,7 @@
     # LoaderBootCountPath EFI variable, which systemd-bless-boot reads to find the
     # counter it has to clear. systemd-boot writes that variable at boot and
     # expects the entry set to stay put until the next one; but comin prunes boot
-    # entries to deploymentBootEntryCapacity (3, default) every time it deploys,
+    # entries to retention.deployment_boot_entry_capacity every time it deploys,
     # polling every 60s. A deploy between boots deletes the entry the variable
     # points at, so bless then fails with
     #
@@ -42,10 +42,12 @@
     # So the mechanism was not providing rollback, while reliably breaking
     # activation. Comin and boot counting cannot both own the boot entry set.
     #
-    # What is NOT lost: the boot menu. configurationLimit = 30 keeps 30
-    # generations on the ESP, loader.conf sets a 5s timeout, and any of them can
-    # be picked at boot. That is the manual rollback path, and it does not depend
-    # on anything here.
+    # What is NOT lost: the boot menu. configurationLimit = 30 and comin's
+    # retention.deployment_boot_entry_capacity = 30 (modules/nixos/comin.nix)
+    # together keep 30 generations on the ESP, loader.conf sets a 5s timeout,
+    # and any of them can be picked at boot. That is the manual rollback path.
+    # Both limits matter: comin prunes to its own capacity on every deploy, so
+    # with comin's default of 3 the configurationLimit never came into play.
     #
     # Re-enabling this requires solving the entry-set ownership conflict first --
     # either comin must stop managing boot entries on hosts that use boot

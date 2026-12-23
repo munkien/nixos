@@ -93,11 +93,26 @@
       enable = config.my.desktop.enable;
       title = "Comin Auto-update";
     };
+    # comin prunes systemd-boot entries to this many on every deploy, so this,
+    # not boot.loader.systemd-boot.configurationLimit, is what decides how far
+    # back the boot menu reaches. The default is 3, i.e. three pushes and the
+    # last known-good generation is gone. Kept equal to configurationLimit
+    # (asserted in flake-parts/tests.nix).
+    retention = {
+      deployment_boot_entry_capacity = 30;
+      deployment_successful_capacity = 30;
+      deployment_any_capacity = 40;
+    };
     remotes = [
       {
         name = "origin";
         url = "https://github.com/munkien/nixos.git";
-        branches.main.name = "main";
+        # Hosts deploy from `deploy`, not `main`. `deploy` is only ever advanced
+        # by the "promote" job in .github/workflows/checks.yml, after every
+        # check on that commit of `main` has passed, so a red commit never
+        # reaches a host. comin calls its primary branch "main" internally;
+        # `name` is the git branch it tracks.
+        branches.main.name = "deploy";
       }
     ];
   };

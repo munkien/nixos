@@ -1,5 +1,15 @@
 name: "Fleet checks"
 
+# Hosts deploy from the `deploy` branch (modules/nixos/comin.nix), and the only
+# thing that moves `deploy` is the `promote` job at the bottom of this file,
+# which runs after every other job here has passed. A red commit on `main`
+# therefore never reaches a host.
+#
+# Third-party actions are pinned to a commit SHA: a job in this workflow can
+# write to `deploy`, and whatever lands there is built and activated as root on
+# every host. Bump the SHAs deliberately (Dependabot proposes it, see
+# .github/dependabot.yml).
+
 permissions:
   contents: read
 
@@ -8,106 +18,101 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Also how the lock-update workflow gets checks onto its pull request: a
+  # branch pushed with GITHUB_TOKEN does not trigger `pull_request` workflows,
+  # but it may dispatch this one against the branch.
   workflow_dispatch:
 
+# A newer push to the same ref supersedes an older run. Promotion is safe to
+# cancel: the newer run promotes a descendant of the same history.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # The gate that must pass. These are evaluation-level assertions over the
-  # evaluated host configs (see flake-parts/tests.nix). They are cheap, so it is
-  # reasonable to run them on every push to main — which is also the deploy
-  # branch that comin follows, so a red result here is the only thing standing
-  # between a typo and every host self-deploying it.
-  fleet-assertions:
-    runs-on: ubuntu-latest
-    outputs:
-      checks: ${{ steps.discover.outputs.checks }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: DeterminateSystems/determinate-nix-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Discover assertion checks from the flake
-        id: discover
-        run: |
-          set -euo pipefail
-          checks=$(nix eval --json ".#checks.x86_64-linux" --apply \
-            's: builtins.filter (n: builtins.match "fleet-assertions-.*" n != null) (builtins.attrNames s)')
-          if [ "$checks" = "[]" ]; then
-            echo "::error::No fleet-assertions checks discovered."
-            exit 1
-          fi
-          echo "checks=$checks" >> "$GITHUB_OUTPUT"
-          echo "Discovered: $checks"
-
-  run-fleet-assertions:
-    needs: fleet-assertions
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        check: ${{ fromJSON(needs.fleet-assertions.outputs.checks) }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: DeterminateSystems/determinate-nix-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Run ${{ matrix.check }}
-        run: nix build -L ".#checks.x86_64-linux.${{ matrix.check }}"
-
-  # Every host configuration must still evaluate and build. This catches a
-  # broken module before a host with comin pulls it from main.
+  # Lint hooks, the flake-file generator check, every fleet assertion
+  # (flake-parts/tests.nix) and the evaluation of every host's toplevel. The
+  # assertions and host evaluations used to run as separate matrix jobs as
+  # well; `nix flake check` already covers all of them, so those were a dozen
+  # jobs re-installing Nix to repeat this one.
   #
-  # The host list is NOT written here. It is derived from the flake itself, so
-  # adding a host cannot silently skip this gate — which is exactly what a
-  # hand-maintained list here would do. `nixosConfigurations` is produced by
-  # flake-parts/hosts.nix from the directories under hosts/.
-  hosts-build:
+  # If check-flake-file fails, the cause is almost always a flake.lock whose
+  # duplicate inputs are no longer collapsed. The fix is in README "Tests".
+  flake-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: nix flake check
+        run: nix flake check --no-write-lock-file -L
+
+  # `nix flake check` only evaluates the hosts. Evaluation does not run a
+  # single builder, so a package that fails to compile, a shellcheck error in a
+  # writeShellApplication or a fixed-output hash that stopped matching would
+  # first be noticed by comin on the host. Servers are therefore built for
+  # real.
+  #
+  # The list is derived from the flake (my.role == "server"), not written here,
+  # so adding a server cannot silently skip the gate. Desktops are left at
+  # evaluation: their closure (Plasma, Steam, ROCm) does not fit on a hosted
+  # runner.
+  discover-servers:
     runs-on: ubuntu-latest
     outputs:
       hosts: ${{ steps.discover.outputs.hosts }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: DeterminateSystems/determinate-nix-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Discover hosts from the flake
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Discover server hosts from the flake
         id: discover
         run: |
           set -euo pipefail
-          hosts=$(nix eval --json .#nixosConfigurations --apply builtins.attrNames)
+          # shellcheck disable=SC2016 # a Nix expression, not shell
+          hosts=$(nix eval --json .#nixosConfigurations --apply \
+            'cs: builtins.filter (n: cs.${n}.config.my.role == "server") (builtins.attrNames cs)')
           if [ "$hosts" = "[]" ]; then
-            echo "::error::No hosts discovered; the flake defines no nixosConfigurations."
+            echo "::error::No server hosts discovered; the build gate would be empty."
             exit 1
           fi
           echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
-          echo "Discovered hosts: $hosts"
+          echo "Discovered servers: $hosts"
 
-  build-hosts:
-    needs: hosts-build
+  build-servers:
+    needs: discover-servers
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        host: ${{ fromJSON(needs.hosts-build.outputs.hosts) }}
+        host: ${{ fromJSON(needs.discover-servers.outputs.hosts) }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: DeterminateSystems/determinate-nix-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Dry-run build ${{ matrix.host }}
-        run: nix build --dry-run ".#nixosConfigurations.${{ matrix.host }}.config.system.build.toplevel"
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
+      - name: Build ${{ matrix.host }}
+        run: nix build --no-link -L ".#nixosConfigurations.${{ matrix.host }}.config.system.build.toplevel"
 
-  # Full `nix flake check`: lint hooks, the flake-file generator check, and the
-  # fleet assertions. This is a hard gate — all checks pass as of commit
-  # 18ff681. (check-flake-file used to fail on lockfile pruning drift; that was
-  # fixed by flattening the duplicate nixpkgs/nixpkgs-lib inputs in flake.lock.)
-  #
-  # If check-flake-file ever fails again, the cause is almost always a flake.lock
-  # whose duplicate inputs are no longer collapsed. Fix it with flake-file's own
-  # pruner rather than by hand:
-  #     nix-auto-follow flake.lock pruned.lock && mv pruned.lock flake.lock
-  # Note that `nix run .#write-flake` does NOT persist this, because prune-lock
-  # runs in a build sandbox and cannot write back to the source tree.
-  flake-check:
+  # Advance `deploy` to this commit. Only for pushes to main, only when every
+  # job above succeeded, and only as a fast-forward.
+  promote:
+    needs: [flake-check, build-servers]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: DeterminateSystems/determinate-nix-action@main
-      - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: nix flake check
-        run: nix flake check --no-write-lock-file -L
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fast-forward deploy
+        run: |
+          set -euo pipefail
+          if git fetch origin deploy 2>/dev/null; then
+            if ! git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"; then
+              # An older run finishing after a newer one, or `deploy` moved by
+              # hand. Never rewind or rewrite what hosts are following.
+              echo "::warning::deploy is not an ancestor of $GITHUB_SHA; leaving it alone."
+              exit 0
+            fi
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/deploy"
