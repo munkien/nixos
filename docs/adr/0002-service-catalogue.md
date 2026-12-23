@@ -1,6 +1,9 @@
 # ADR-0002: A declarative service catalogue supersedes the bare import list
 
-**Status:** Proposed
+**Status:** Proposed. Decision 4 is implemented for Gatus
+(`common/services/gatus.nix` derives its endpoints from `my.services`); the
+other decisions are not. The Context below describes the hardcoded Gatus
+endpoints as they were when this was written.
 **Date:** 2026-11-01
 **Supersedes:** ADR-0001 (partially)
 

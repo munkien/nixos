@@ -1,6 +1,9 @@
 # Design: fleet architecture for host #3 and beyond
 
-**Status:** Proposal — awaiting approval. No code has changed.
+**Status:** Proposal — the structural decisions (enable-as-option, registry,
+module split, `my.domain`) are still awaiting approval and unimplemented. Parts
+have landed independently and are marked inline: decision 4 for Gatus, most of
+the incidental defects, and the host-aware checks that blocked step 8.
 **Companion:** `docs/adr/0002-service-catalogue.md`
 
 ## The problem being solved
@@ -18,7 +21,8 @@ Not evaluation speed. Two things:
 
 Secondary: **service isolation.** Services are co-located but not independent.
 `gatus.nix` hardcodes Frigate's and Mosquitto's addresses. Nothing declares that
-dependency, so it is invisible and unenforced.
+dependency, so it is invisible and unenforced. *(Since fixed for Gatus — see
+decision 4.)*
 
 ## What is already right and stays
 
@@ -101,6 +105,12 @@ simply has no Frigate endpoint, rather than a dead one.
 
 This is the change that actually delivers "isolating services".
 
+*Implemented for Gatus:* `common/services/gatus.nix` derives one local TCP check
+per `my.services` entry (`127.0.0.1:<proxyPort or first port>`) and, for every
+entry with a `hostname`, a second check through Caddy with a
+certificate-expiry condition. Other services still name their neighbours by
+literal (e.g. `zigbee2mqtt.nix` → `mqtt://127.0.0.1:1883`).
+
 ### 5. Fleet-wide and opt-in split
 
 `modules/nixos/` keeps only what every host genuinely needs: boot, nix, locale,
@@ -145,18 +155,18 @@ services surface, not with the service that consumes them.
 
 Fix opportunistically; none is structural:
 
-- `modules/home/` is imported **twice** — once via
+- **Fixed.** `modules/home/` was imported **twice** — once via
   `modules/nixos/home-manager.nix` (`sharedModules`) and again via
-  `users/munkien/home.nix` (`import-tree ../../modules/home`). If both paths
-  reach the same config, one is dead weight. Confirm before removing.
-- `.gitignore` has a duplicate bare `result` entry at line 54, inside the
+  `users/munkien/home.nix` (`import-tree ../../modules/home`). The import in
+  `users/munkien/home.nix` was removed.
+- **Fixed.** `.gitignore` had a duplicate bare `result` entry inside the
   JetBrains block.
-- README "Adding a host" step 6 still says to add "a registry entry in
+- **Fixed.** README "Adding a host" step 6 said to add "a registry entry in
   `flake-parts/hosts.nix` (`system`, `tags`)"; `tags` was removed and the table
   is now `platforms`.
-- `check-flake-file` fails `--all-systems` on `armv6l-linux`
-  (`cannot bootstrap GHC on this platform`), so that gate cannot currently run
-  fleet-wide.
+- **Fixed.** `check-flake-file` failed `--all-systems` on `armv6l-linux`
+  (`cannot bootstrap GHC on this platform`); the platforms that cannot run it
+  are now excluded from `systems` in `flake-parts/default.nix`.
 - `modules/nixos/disko.nix` is an empty stub.
 
 ## Sequencing
@@ -193,7 +203,9 @@ define it by observable tests:
   undo things, the split failed.
 - **The deletion test.** Removing a service from a host removes its
   configuration and its exposure with no leftover literal elsewhere.
-  **Caveat:** this cannot be tested by simply adding a third host, because
+  **Caveat (resolved — see `docs/plans/0001-host-aware-checks.md`; invariant
+  groups are now selected by `my.role` and the Home Manager lookup is derived):**
+  this could not be tested by simply adding a third host, because
   `flake-parts/tests.nix` derives its checks from `inputs.self.nixosConfigurations`
   (line 20) with no host allowlist. Every host added to the repo is
   automatically subjected to the full fleet invariant suite — including the
@@ -227,8 +239,10 @@ define it by observable tests:
 
 ## Open questions for the human
 
-1. Should `modules/home/` import be dropped from `users/munkien/home.nix` at the
-   same time, or verified separately first?
+1. ~~Should `modules/home/` import be dropped from `users/munkien/home.nix` at the
+   same time, or verified separately first?~~ Resolved: it was dropped;
+   `modules/home` now reaches Home Manager only through `sharedModules` in
+   `modules/nixos/home-manager.nix`.
 2. For step 6, does `my.desktop.enable` remain as "this is a graphical session"
    (read by Home Manager) while desktop *modules* become imported by name? That
    splits one flag into a flag plus an import, which may or may not be clearer.

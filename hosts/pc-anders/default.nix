@@ -49,7 +49,7 @@
 
     # Prompt for the key passphrase at Plasma login (ksshaskpass), then re-add
     # it every 12h so it never expires mid-session. Without this the hardware
-    # key never got loaded here -- the option was only set on server-home-1.
+    # key never got loaded here.
     sshKeyAutoLoad = {
       enable = true;
       keys = "~/.ssh/id_ed25519";

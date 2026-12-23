@@ -43,7 +43,8 @@ Corollaries:
 - **`flake.lock` is a build artifact of intent**, but it is committed. Regenerate
   it with the flake-file pruner rather than by hand.
 - **Secrets are declared too.** `age.rekey.hostPubkey` per host, secrets under
-  `secrets/`; rekeying is a build step, not a ritual.
+  `secrets/`; rekeying is one command (`agenix rekey -a`, also run by
+  `just deploy`), not a ritual. It is not automatic.
 
 ---
 
@@ -132,17 +133,27 @@ it is free to fix.
 
 ## 8. CI is the only gate, so CI must be trustworthy
 
-`comin` follows `main`. There is no staging environment, by deliberate choice.
-Automatic rollback is disabled (boot counting cannot work alongside comin), so
-the fallback is manual rollback from the systemd-boot menu. That makes CI the
-single thing standing between a typo and every host.
+`comin` follows the `deploy` branch on every host, and the only thing that moves
+`deploy` is the `promote` job in `.github/workflows/checks.yml`, which
+fast-forwards it to a commit of `main` after `nix flake check` and a real build
+of every server have passed. (Before the `deploy` branch existed, hosts followed `main`
+directly, so a red commit was deployed anyway and CI gated nothing.) There is no staging
+environment, by deliberate choice. Automatic rollback is disabled (boot counting
+cannot work alongside comin), so the fallback is manual rollback from the
+systemd-boot menu. That makes CI the single thing standing between a typo and
+every host.
+
+- **The gate is only as strong as the branch rules.** Nothing on GitHub yet
+  stops a direct push to `deploy`; see `docs/manual-steps.md`. Never push to
+  `deploy` by hand.
 
 - **A red check is never acceptable background noise.** If it is red for a
   reason nobody acts on, it stops being a gate. Fix it or remove it explicitly.
 - **A gate that is host-blind is not a gate.** Checks must know which hosts
   exist, from the same source that defines them.
-- **Hard gates are hard.** Do not merge with `flake-check` red and plan to fix
-  it later.
+- **Hard gates are hard.** A red `main` is not deployed, and neither is
+  anything pushed after it until `main` is green again. Do not merge with `flake-check` red
+  and plan to fix it later.
 - **Rollback is the safety net, not permission to be careless.** Manual rollback
   via the systemd-boot menu saves a boot; it does not save a secret, a lost
   write, or an hour.
@@ -164,7 +175,7 @@ The delete test: **does this make something disappear, or move it?**
 
 ## 10. Leave a reason, not a TODO
 
-- **`TODO.md` stays short.** Items are deleted when done, not ticked. Anything
+- **`docs/TODO.md` stays short.** Items are deleted when done, not ticked. Anything
   not tied to a real symptom is dropped — a stale TODO sends the next reader at
   files that no longer exist.
 - **Comment the reasoning, not the code.** "Bridged containers publish to a
@@ -256,4 +267,6 @@ record why.
    a side effect of another change.
 3. **Say the conflict out loud.** "I chose X over Y because Z, and here is what
    it costs" is always acceptable. Silently picking one is not.
-4. Never pass --no-verify or -n to git commit. If the pre-commit nh os build hook fails, read the Nix evaluation error, fix the .nix files, stage the fixes, and retry the commit.
+4. Never pass `--no-verify` or `-n` to `git commit`. If a pre-commit hook
+   fails (the hooks are listed in `flake-parts/shell.nix`), read its output, fix
+   the files, stage the fixes, and retry the commit.

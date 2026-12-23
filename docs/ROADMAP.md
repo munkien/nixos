@@ -21,20 +21,23 @@ below serves those two, plus the gates that make the change safe.
 ## Source material
 
 - `docs/design/0001-fleet-architecture.md` — the 8-step refactor design; primary
-  source for Now items 2–5.
+  source for the service-catalogue and module-split items.
 - `docs/adr/0002-service-catalogue.md` — service catalogue decision and its
   alternatives.
 - `docs/adr/0001-service-import-list.md` — partially superseded; its reasoning
   still governs whether the import list exists.
-- `TODO.md` — three open items (matterjs exposure, `my.services`/`openFirewall`
-  split, secrets ergonomics).
-- `flake-parts/tests.nix` — `:20` derives checks from `nixosConfigurations`
-  with **no host allowlist**; `:292` hardcodes `pc-anders`'s Home Manager config.
-- `.github/workflows/checks.yml` — `hosts-build` matrix is `[pc-anders,
-  server-home-1]`, hand-maintained separately from `flake-parts/hosts.nix`.
+- `docs/TODO.md` — three open items (matterjs exposure,
+  `my.services`/`openFirewall` split, secrets ergonomics).
+- `docs/manual-steps.md` — what the maintainer still has to do by hand.
+- `flake-parts/tests.nix` — derives checks from `nixosConfigurations`; which
+  invariant groups apply to a host is selected by `my.role` (`invariantsFor`),
+  and the user-option checks cover every Home Manager user on every host.
+- `.github/workflows/checks.yml` — `nix flake check`, a real build of every
+  host with `my.role == "server"` (list derived from the flake), and the
+  `promote` job that fast-forwards `deploy`.
 - `flake-parts/hosts.nix` — filesystem discovery + `platforms` table with an
   equality assertion.
-- `common/services/gatus.nix:12,24` — hardcoded `localhost:5000` / `:1883`.
+- `common/services/gatus.nix` — endpoints derived from `my.services`.
 - `modules/nixos/profile.nix` — the `my.*` vocabulary and its consolidation
   rationale.
 - Commit `54fb204` — the option-lifecycle breakage just repaired; the evidence
@@ -46,9 +49,11 @@ below serves those two, plus the gates that make the change safe.
 
 - **One maintainer.** Everything must be finishable in one sitting, and every
   step must be independently revertable.
-- **No staging gate, by choice.** `comin` follows `main` on every host, so a bad
-  commit reaches production automatically. CI is the only gate. This raises the
-  value of ordering *gates before changes*.
+- **No staging environment, by choice.** `comin` follows `deploy` on every
+  host, and CI fast-forwards `deploy` to a commit of `main` only after
+  `nix flake check` and a real build of every server pass. A commit that is
+  green but wrong at runtime still reaches production automatically, so CI is
+  the only gate. This raises the value of ordering *gates before changes*.
 - **Two hosts today**, both x86_64 with tmpfs root. Fleet growth is intended,
   not speculative.
 - **Stateless root already done** — not a roadmap item, not to be re-proposed.
@@ -58,16 +63,15 @@ below serves those two, plus the gates that make the change safe.
 
 ## Strategy
 
-1. **Repair the gates first.** CI is the only thing between a typo and every
-   host self-deploying it, and right now part of it is structurally unaware of
-   hosts and part of it is red. Fixing the gates costs little and makes every
-   later step safer.
+1. **Repair the gates first.** *(Done.)* CI is the only thing between a typo
+   and every host self-deploying it. It is now host-aware and actually gates:
+   hosts follow `deploy`, which only a green run advances.
 2. **Make host addition structural, not asserted.** The refactor's payoff is
    that a host's minimality is a property of what it imports. That requires the
    service catalogue, not just a directory split.
 3. **Kiosk as proof, not as a prerequisite.** The kiosk is the test case that
-   the structure works, but it is *blocked* by the host-agnostic assumptions in
-   `tests.nix`. Unblock that before building the kiosk.
+   the structure works. The host-agnostic assumptions in `tests.nix` that
+   blocked it are gone (`docs/plans/0001-host-aware-checks.md`, implemented).
 4. **Defer anything that trades risk for tidiness.** Secrets migration and
    Matter exposure are real but isolated; doing them mid-refactor would conflate
    unrelated risky changes.
@@ -76,21 +80,18 @@ below serves those two, plus the gates that make the change safe.
 
 | Item | Type | Outcome | Why now / evidence | First slice | Depends on | Risk | Confidence | Next handoff |
 |------|------|---------|--------------------|-------------|------------|------|------------|--------------|
-| **Make host checks host-aware** | technical track | Adding a host with different requirements (no interactive user, no desktop) is possible without failing the fleet invariant suite for legitimate reasons | `tests.nix:20` applies **all** invariants to **every** host; `tests.nix:292` hardcodes `pc-anders`'s `munkien` HM config. The kiosk is described as "unblocked" but is not — this is the blocker | Add a per-host invariant selection (or explicit opt-out) and replace the hardcoded `hmUser` lookup with a derived one |
-| **Gate hygiene** | technical track | CI is fully green and structurally aware of hosts, so a red result means a real problem | `check-flake-file` fails `--all-systems` on `armv6l-linux` (`cannot bootstrap GHC`); `hosts-build` matrix is hand-maintained separately from `hosts.nix`, so a new host can pass CI without ever being built | Exclude `armv6l-linux` from that check; derive the CI matrix from the same source as `flake-parts/hosts.nix` | — | LOW: both are small and local | HIGH | `writing-plans` |
-| **Service catalogue, behaviour-neutral half** | technical track | Every service module is enabled by an option rather than by being imported, with hosts declaring their services explicitly | `common/services/gatus.nix` has an unconditional `enable = true`; host files therefore use two mechanisms for one concept (import = run, `my.services` = reach). ADR-0002 step 3–4 | Add `enable` (default false) under `mkIf` to every service module, set it explicitly per host, **prove evaluated config is unchanged** | Gate hygiene (so a regression is caught) | MED: a forgotten `enable` silently removes a running service. Mitigated by the identical-config requirement | HIGH | `writing-plans` |
-| **Fix documentation drift** | capability | The repo describes itself accurately, so the next reader is not sent at files that no longer exist | README "Adding a host" step 6 still says add a `system`/`tags` entry — `tags` was removed and the table is `platforms`. README topology also says `flake-parts/hosts.nix` holds a "host registry (system/tags)" | Correct the README host checklist and topology block | — | LOW | HIGH: verified directly | Direct execution (small enough to just do) |
+| **Service catalogue, behaviour-neutral half** | technical track | Every service module is enabled by an option rather than by being imported, with hosts declaring their services explicitly | `common/services/gatus.nix` has an unconditional `enable = true`; host files therefore use two mechanisms for one concept (import = run, `my.services` = reach). ADR-0002 step 3–4 | Add `enable` (default false) under `mkIf` to every service module, set it explicitly per host, **prove evaluated config is unchanged** | — (gate hygiene is done, so a regression is caught) | MED: a forgotten `enable` silently removes a running service. Mitigated by the identical-config requirement | HIGH | `writing-plans` |
 | **Resolve the kiosk's open design questions** | decision | The kiosk's shape is decided before any code is written: session, lockdown, what resets on reboot, separate host vs. mode | Project memory: kiosk is the next machine, described as "shared browser terminal", locked down, stateless. None of the mechanics are settled | A brainstorm pass producing a spec that `writing-plans` can consume | — | MED: unresolved requirements; may reveal the catalogue is under-specified | MED | `brainstorm` |
 
 ## Next
 
 | Item | Type | Outcome | Why next / evidence | Prerequisite | Confidence | Likely handoff |
 |------|------|---------|---------------------|--------------|------------|----------------|
-| **Service catalogue, isolation half** | technical track | Services no longer depend on each other by hardcoded literal; a service on a host without its neighbour simply has no such dependency | `gatus.nix:12,24` hardcodes Frigate's and Mosquitto's addresses, so on a host without Frigate it monitors a dead URL. ADR-0002 step 5 | Behaviour-neutral half landed | MED | `writing-plans` |
+| **Service catalogue, isolation half** | technical track | Services no longer depend on each other by hardcoded literal; a service on a host without its neighbour simply has no such dependency | Gatus is done: it derives its endpoints from `my.services` (ADR-0002 decision 4). Other literals remain, e.g. `zigbee2mqtt.nix` (`mqtt://127.0.0.1:1883`) and `ebusd.nix` (`localhost`:1883) name the broker directly | Behaviour-neutral half landed | MED | `writing-plans` |
 | **Fleet-wide / opt-in module split** | technical track | A host's imports answer "what is this machine?" without tracing flags through every module | `modules/nixos/` contains `desktop.nix`, `gaming.nix`, `wifi.nix` and is imported wholesale into every host. `my.desktop.enable` is read 27 times | Catalogue landed; `my.desktop.enable`-as-graphical-session question answered | MED | `design-discussion` then `writing-plans` |
-| **Build the kiosk host** | milestone | A third host exists with no interactive user, no desktop, no services — and it required a short, readable import list | Roadmap goal; project memory. This is the proof the structure works | Host-aware checks (Now) + module split (Next) | MED | `writing-plans` |
+| **Build the kiosk host** | milestone | A third host exists with no interactive user, no desktop, no services — and it required a short, readable import list | Roadmap goal; project memory. This is the proof the structure works | Host-aware checks (done) + module split (Next) | MED | `writing-plans` |
 | **`my.domain` option** | feature | One option replaces the hardcoded `munkie.dk` in six places, so a second domain or off-site host does not require a grep | 3 in `common/services/authelia.nix`, 2 in `hosts/server-home-1/default.nix`, 1 in `modules/nixos/services.nix` | — | HIGH: mechanical | Direct execution |
-| **Unblock VM tests** | technical track | Hosts can be boot-tested, so a change to boot/initrd/preservation is verified by booting rather than by assertion | Blocked by hardcoded disk UUIDs in `hosts/*/filesystem.nix`; `disko.nix` is an empty stub. Becomes cheap once a second, test-only layout exists | Kiosk (provides a cheap layout to model) | MED | `brainstorm` |
+| **Unblock VM tests** | technical track | Hosts can be boot-tested, so a change to boot/initrd/preservation is verified by booting rather than by assertion | Blocked by hardcoded disk UUIDs in `hosts/*/filesystem.nix`. Becomes cheap once a second, test-only layout exists | Kiosk (provides a cheap layout to model) | MED | `brainstorm` |
 
 ## Later
 
@@ -98,11 +99,11 @@ below serves those two, plus the gates that make the change safe.
   kiosk proving that host addition is cheap, or a concrete need for off-site
   capacity.
 - **Secrets ergonomics** — `just deploy` rekeys everything; Vault/SOPS/leaner
-  agenix were considered and remain unstarted (`TODO.md`). Signal: rekeying
+  agenix were considered and remain unstarted (`docs/TODO.md`). Signal: rekeying
   becomes frequent enough to hurt, or a second maintainer appears.
 - **`my.services` vs `openFirewall` reconciliation** — `caddy` and `glances` own
   their ports outside `my.services`. Signal: the split actually causes a
-  mistake. Currently documented and harmless (`TODO.md`).
+  mistake. Currently documented and harmless (`docs/TODO.md`).
 - **Matter commissioning reachability** — needs a decision about the home
   network, not code. Signal: Matter commissioning is attempted and fails.
 - **Raspberry Pi host (`aarch64-linux`)** — the maintainer expects to want one
@@ -113,11 +114,11 @@ below serves those two, plus the gates that make the change safe.
 
 ## Dependency map
 
-- **Host-aware checks → Kiosk.** Without it, a third host inherits desktop-and-
-  server invariants and fails for legitimate reasons.
-- **Gate hygiene → Service catalogue.** The catalogue touches every host; doing
-  it while part of CI is red or host-blind means a regression has nowhere to
-  surface.
+- **Host-aware checks → Kiosk.** *(Satisfied.)* Without it, a third host would
+  inherit desktop invariants and fail for legitimate reasons.
+- **Gate hygiene → Service catalogue.** *(Satisfied.)* The catalogue touches
+  every host; doing it while part of CI is red or host-blind would mean a
+  regression has nowhere to surface.
 - **Catalogue (neutral) → Catalogue (isolation) → Module split.** Isolation
   requires every service to be option-enabled first; the split is where the
   "what is this machine" payoff lands.
@@ -164,9 +165,9 @@ the hard way. See PRINCIPLES §14.
 
 - **Decision:** Gates before refactor, refactor before kiosk, kiosk before
   polish.
-  - **Why:** `comin` deploys `main` automatically with no staging gate, so CI is
-    the only protection. A refactor touching both hosts while the gate is
-    host-blind is the worst possible ordering.
+  - **Why:** `comin` deploys whatever CI promotes to `deploy`, with no staging
+    environment, so CI is the only protection. A refactor touching both hosts
+    while the gate is host-blind is the worst possible ordering.
   - **Tradeoff:** delays the visible payoff (a third host) by two items.
 
 - **Decision:** The kiosk is a *milestone*, not a phase.
@@ -174,7 +175,7 @@ the hard way. See PRINCIPLES §14.
     gates VM tests. Treating it as a phase would hide that it is the test.
   - **Tradeoff:** none material.
 
-- **Decision:** `Now` contains no secrets work despite it being in `TODO.md`.
+- **Decision:** `Now` contains no secrets work despite it being in `docs/TODO.md`.
   - **Why:** it is explicitly "not urgent — the current setup works", and it
     would trade a working system's risk profile for tidiness mid-refactor.
   - **Tradeoff:** `just deploy`'s full rekey stays rough.
@@ -200,22 +201,15 @@ the hard way. See PRINCIPLES §14.
   desktop *modules* become imported by name?** It is read 27 times, including
   from `modules/home/`. Splitting one flag into a flag plus an import may or may
   not be clearer → `design-discussion` before the module-split item.
-- **Should `modules/home/` be imported twice?** It arrives via both
-  `modules/nixos/home-manager.nix` (`sharedModules`) and
-  `users/munkien/home.nix` (`import-tree ../../modules/home`). Confirm before
-  removing; if both reach the same config, one is dead weight → `questions`.
 
 ### Watch signals
 
 - **`nixpkgs` drift breaking evaluation again** (as in `54fb204`). If the CI
-  update action opens a PR that fails `hosts-build`, treat option-lifecycle
+  update action opens a PR that fails Fleet checks, treat option-lifecycle
   breakage as a recurring cost and consider pinning `nixpkgs` to a release
   branch.
 - **`agenix-rekey` evaluating as `unknown`** in `nix flake show` — an output
   that is already broken independently of any roadmap item.
-- **A `sha256` mismatch between `skills-lock.json` and on-disk skills.** Every
-  refreshed skill reports DIFFERS, which suggests the lock hashes something
-  other than a plain `SKILL.md` digest. Unresolved; not urgent.
 
 ## Review cadence
 
@@ -227,7 +221,11 @@ also when VM tests become worth starting.
 
 - [x] Fix the README "Adding a host" checklist and topology block (`81b9ee3`).
 - [x] Gate hygiene: passable `--all-systems`, host-aware CI matrix (`8de5142`).
-- [ ] Write the host-aware-checks plan (`writing-plans`) — this unblocks the kiosk.
+- [x] Host-aware checks: planned and implemented
+      (`docs/plans/0001-host-aware-checks.md`) — this unblocked the kiosk.
+- [x] Gate deploys: hosts follow `deploy`, promoted by CI from a green `main`.
+- [ ] Work through `docs/manual-steps.md` (branch protection, secrets for
+      alerts and backups).
 - [ ] Decide the `my.desktop.enable` question (`design-discussion`) before the
       module split, not during it.
-- [ ] Run a `brainstorm` on the kiosk's design so item 5 of `Now` becomes a spec.
+- [ ] Run a `brainstorm` on the kiosk's design so the kiosk item of `Now` becomes a spec.

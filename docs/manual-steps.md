@@ -1,0 +1,303 @@
+# Manual steps
+
+Things this repository cannot do for itself: they need a secret only the owner
+has, a click in GitHub, or a decision. Each item says why it is needed, what to
+run, and how to tell it worked. Delete an item when it is done.
+
+Commands that use `agenix` are run in the dev shell (`nix develop`, or direnv)
+on a machine that has the master identity `~/.ssh/id_ed25519`.
+
+**Adding a secret, in general.** The order matters, because `agenix rekey` only
+rekeys secrets that some host's configuration declares, and the flake only sees
+files that git tracks:
+
+```bash
+agenix edit secrets/services/<name>.age    # opens $EDITOR; creates the file
+#   or, from an existing file:  agenix edit -i <plaintext-file> secrets/services/<name>.age
+git add secrets/services/<name>.age
+# now turn on the option that declares the secret (see the item), then:
+agenix rekey -a                            # writes hosts/<host>/secrets/*.age and stages them
+git commit                                 # the host change, the source secret and the rekeyed copy
+just deploy                                # rekey (no-op now), nix flake check, confirm, push main
+```
+
+`just deploy` refuses to run with uncommitted changes to tracked files, so
+commit first. After the push, CI promotes the commit to `deploy` and comin
+applies it; nothing reaches a host if CI is red.
+
+---
+
+## 1. Log Tailscale back in on pc-anders
+
+**Why.** `tailscale status` on pc-anders prints `Logged out`. The likely cause:
+the node used to register as ephemeral, was removed from the tailnet while
+offline, and the auth key in `secrets/common/tailscale.age` no longer works.
+Nodes are no longer ephemeral, so this should be a one-time repair.
+
+**Do — either** log in interactively (enough for this machine):
+
+```bash
+sudo tailscale up --ssh --accept-dns=true
+```
+
+and open the URL it prints. The flags are the ones `modules/nixos/tailscale.nix`
+uses.
+
+**Or** replace the auth key, which also covers reinstalls and new hosts. In the
+Tailscale admin console create a key that is **reusable** and **not ephemeral**,
+then:
+
+```bash
+agenix edit secrets/common/tailscale.age   # replace the content with the new key
+just deploy                                # rekeys, commits the secret paths, checks, pushes
+```
+
+Once the deploy has reached pc-anders, `sudo systemctl restart
+tailscaled-autoconnect.service` (or a reboot) logs it in with the new key.
+
+**Worked when.** `tailscale status` on pc-anders lists the machine and its
+peers instead of `Logged out`, and `ssh server-home-1` works over the tailnet.
+
+## 2. Turn on Gatus alerts (ntfy)
+
+**Why.** Gatus on server-home-1 watches every service declared in
+`my.services`, but tells nobody when one fails. Alerting is written and
+switched off (`my.gatus.ntfy.enable`, `common/services/gatus.nix`) because it
+needs a secret that does not exist yet. The topic name is the only thing
+protecting an ntfy.sh topic, so it is the secret.
+
+**Do.**
+
+```bash
+umask 077
+echo "NTFY_TOPIC=fleet-$(head -c 24 /dev/urandom | base64 | tr -dc 'a-z0-9')" > /dev/shm/gatus-env
+cat /dev/shm/gatus-env                     # note the topic for the app
+agenix edit -i /dev/shm/gatus-env secrets/services/gatus-env.age
+rm /dev/shm/gatus-env
+git add secrets/services/gatus-env.age
+```
+
+The file must contain exactly one line, `NTFY_TOPIC=<long random topic>`. Then
+in `hosts/server-home-1/default.nix`:
+
+```nix
+my.gatus.ntfy.enable = true;
+```
+
+Rekey, commit and deploy as described at the top. Subscribe to the topic in the
+ntfy app (server `https://ntfy.sh`, the default of `my.gatus.ntfy.url`).
+
+**Worked when.** `curl -d "test" https://ntfy.sh/<topic>` shows up on the
+phone (the subscription works), and stopping a monitored service on the server
+for a little over three minutes produces an alert, followed by a "resolved"
+message once it is started again. Gatus alerts after three failed checks and
+resolves after two good ones.
+
+## 3. Turn on backups (restic to Jottacloud)
+
+**Why.** This repository configures no backup of server-home-1 that is switched
+on. `common/services/backup.nix` defines a daily restic backup (03:30) of the service state that would hurt to
+lose — Home Assistant, Authelia, Zigbee2MQTT, Omada, Mosquitto, matterjs, plus
+consistent SQLite snapshots — to `rclone:jottacloud:restic/server-home-1`. It is
+switched off (`my.backup.enable`) until its two secrets exist. Frigate
+recordings are deliberately not included.
+
+**Do.** The repository password:
+
+```bash
+umask 077
+head -c 32 /dev/urandom | base64 > /dev/shm/restic-password
+agenix edit -i /dev/shm/restic-password secrets/services/restic-password.age
+```
+
+**Before deleting `/dev/shm/restic-password`, store a copy of the password
+somewhere that is not the server** (password manager, paper). Without it the
+backup cannot be read, and the only other copy is on the machine the backup
+exists to replace.
+
+The rclone remote. It must be named `jottacloud`:
+
+```bash
+nix shell nixpkgs#rclone -c rclone config --config /dev/shm/rclone.conf
+#   n) new remote, name: jottacloud, storage: jottacloud, then follow the login
+agenix edit -i /dev/shm/rclone.conf secrets/services/rclone-jottacloud.age
+rm /dev/shm/restic-password /dev/shm/rclone.conf
+git add secrets/services/restic-password.age secrets/services/rclone-jottacloud.age
+```
+
+Then in `hosts/server-home-1/default.nix`:
+
+```nix
+my.backup.enable = true;
+```
+
+Rekey, commit and deploy as described at the top.
+
+**About the rclone config.** Jottacloud rotates its refresh token every time
+rclone renews the session, and rclone has to write the new token back. The
+agenix copy is read-only, so it is used only once: `restic-rclone-seed.service`
+copies it to `/var/lib/restic-rclone/rclone.conf` (preserved under `/persist`)
+if that file does not exist yet, and restic works from that copy from then on.
+Two consequences: the token in the agenix secret goes stale after the first
+renewal, and updating the secret later changes nothing while the working copy
+exists. To log in again, redo `rclone config`, update the secret, deploy, and
+delete `/var/lib/restic-rclone/rclone.conf` on the server so it is seeded anew.
+
+**Worked when.** On server-home-1, after the deploy:
+
+```bash
+sudo systemctl start restic-backups-services.service
+journalctl -u restic-backups-services.service -e      # ends without an error
+sudo restic-services snapshots                        # lists one snapshot
+sudo restic-services restore latest --target /tmp/restore-test \
+  --include /persist/var/lib/mosquitto
+sudo ls -R /tmp/restore-test | head                   # the files are there
+sudo rm -rf /tmp/restore-test
+systemctl list-timers restic-backups-services.timer   # next run is scheduled
+```
+
+`restic-services` is the wrapper the NixOS restic module installs with the
+repository, password file and rclone config already set. A backup that has
+never been restored from is a hope, not a backup — do the test restore.
+
+## 4. Protect the `deploy` branch on GitHub
+
+**Why.** Every host builds and activates, as root, whatever `deploy` points at.
+The intent is that only the `promote` job in `.github/workflows/checks.yml`
+moves it. **Nothing enforces that yet**: `deploy` has no rule at all, so anyone
+with write access (or a leaked token) can push to it directly and skip CI.
+`main` has one ruleset ("Copilot review for default branch": no deletion, no
+force-push) but no required status checks.
+
+**Do.** GitHub → repository → Settings → Rules → Rulesets → New branch ruleset:
+
+- Target branch `deploy`. Enable *Restrict updates*, *Restrict deletions* and
+  *Block force pushes*.
+- The `promote` job pushes with the workflow's `GITHUB_TOKEN`, so the rule must
+  still let GitHub Actions through (bypass list). Whether GitHub offers that
+  for this repository has not been checked; if it does not, the job needs a
+  different credential and the workflow has to change with it.
+
+Consider, separately, a rule on `main` that requires the jobs of "Fleet checks"
+(`flake-check` and `build-servers (server-home-1)`) before a pull request can be
+merged. That makes the gate apply to the lock-update PR as well. Do **not**
+require pull requests for every change unless `just deploy`, which pushes to
+`main` directly, is changed to match.
+
+**Worked when.** From a workstation, `git push origin HEAD:deploy` is rejected;
+and after the next ordinary push to `main` the `promote` job is still green and
+`git ls-remote origin main deploy` shows the same commit for both.
+
+## 5. Decide what to do about the Zigbee network key
+
+**Why.** The Zigbee network key is not pinned. On server-home-1,
+`/var/lib/zigbee2mqtt/configuration.yaml` has `advanced: {}` with no
+`network_key`, and NixOS rewrites that file from the Nix settings
+(`common/services/zigbee2mqtt.nix`) at every start, so a generated key can
+never be persisted there. The network therefore runs on Zigbee2MQTT's default
+key rather than one of its own.
+
+**This is a decision, not a quick fix.** Changing the key means re-pairing
+every Zigbee device. The options:
+
+- Leave it, and accept that the key protecting the Zigbee network is not a
+  secret of this fleet.
+- Pin a new key and re-pair everything: add `network_key` (and `pan_id`,
+  `ext_pan_id`, so the network identity is declared as well) to the existing
+  secrets file (`agenix edit secrets/services/zigbee2mqtt-secrets.age`, a YAML
+  file that already holds `mqtt_password`) and reference them from
+  `services.zigbee2mqtt.settings.advanced` the way `mqtt.password` is
+  referenced today:
+
+  ```nix
+  advanced.network_key = "!${config.age.secrets.zigbee2mqtt-secrets.path} network_key";
+  ```
+
+  The same `!<file> <key>` form for `pan_id` and `ext_pan_id` has not been
+  tested here.
+
+**Worked when** (if pinned): after a restart, Zigbee2MQTT's log shows it
+forming the network with the configured key and re-paired devices report in.
+Take a copy of `/var/lib/zigbee2mqtt` first.
+
+## 6. Check the CI runner after the next `sudo ci-runner on` (pc-anders)
+
+**Why.** `modules/nixos/ci-runner.nix` changed in ways that only a real run
+exercises: the Actions runner is pinned and its checksum verified in the image
+build, a VM that dies young is restarted with a growing delay, and the image
+success marker is written differently. None of it has been run since.
+
+**Do.**
+
+```bash
+sudo ci-runner on
+journalctl -fu ci-runner-image      # only if an image is (re)built
+sudo ci-runner status
+```
+
+Then let one real job run on it.
+
+**Worked when.**
+
+- The image build passes the `sha256sum -c` of the runner tarball and ends
+  with the image in place (`/scratch/ci-runner/image/base.qcow2`); a failed
+  build keeps the old image.
+- A runner registers with the organisation and takes the job, the VM powers
+  off afterwards, and the next VM starts within a few seconds. The restart
+  delay only grows (5 s, 13 s, 34 s, 1.5 min, 4 min, then every 10 min) when a
+  VM dies within 60 s; a VM that lived 60 s resets it, and so does
+  `ci-runner on`.
+- `systemctl list-timers ci-runner-image-refresh.timer` shows the daily check
+  that rebuilds an image older than a week while the runners are on.
+
+**Recurring.** `my.ciRunner.runnerVersion` and `runnerSha256` (defaults in the
+module) must be bumped when
+[actions/runner](https://github.com/actions/runner/releases) releases: GitHub
+stops sending jobs to runners that fall too far behind. The SHA-256 is in the
+release notes; the image build fails on a mismatch.
+
+## 7. Delete two stray state directories
+
+**Why.** Leftovers that nothing reads:
+
+- server-home-1: `/persist/var/lib/homeasisstant` (a typo) next to the real
+  `/persist/var/lib/homeassistant`.
+- pc-anders: `/persist/var/lib/vector`, unused now that Vector is removed.
+
+**Do.** Look first, then delete:
+
+```bash
+sudo ls -la /persist/var/lib/homeasisstant     # server-home-1
+sudo rm -rf /persist/var/lib/homeasisstant
+
+sudo ls -la /persist/var/lib/vector            # pc-anders
+sudo rm -rf /persist/var/lib/vector
+```
+
+**Worked when.** The directories are gone and Home Assistant is still running
+(`systemctl status homeassistant`).
+
+## 8. Watch the first automatic lock update, close the old bot PR
+
+**Why.** The nightly workflow (`.github/workflows/main.yml`) opens or refreshes
+a pull request from `automation/flake-update` and dispatches Fleet checks on
+it. When that run is green, `.github/workflows/automerge-flake-update.yml`
+merges it and dispatches Fleet checks on `main`, which promotes the update to
+`deploy`. None of this has run yet, so the first night is the test.
+
+**Do.** The morning after, check `gh run list --limit 10`. A red Fleet checks
+run on `automation/flake-update` leaves the pull request open: fix it or wait
+for the next night. If `check-flake-file` is red, the fix is in the README
+under "`check-flake-file` and lockfile flattening". If the merge step itself
+is refused (for example by a branch rule on `main`), merge the pull request by
+hand and run `gh workflow run checks.yml --ref main`.
+
+The old bot pull request #32 (branch `update_flake_lock_action`) comes from the
+previous workflow and can be closed, and its branch deleted:
+
+```bash
+gh pr close 32 --delete-branch
+```
+
+**Worked when.** `gh pr list` shows at most one open "Update Nix flake inputs"
+pull request, from `automation/flake-update`.

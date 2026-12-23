@@ -1,5 +1,11 @@
 # Plan: host-aware fleet checks
 
+**Status:** Implemented. Kept as a record of what was planned and what changed
+during implementation. The Context section describes `flake-parts/tests.nix` as
+it was *before* this work; line numbers in it no longer match. Two things have
+moved on since the plan was executed and are noted inline: the user-option
+checks (§4) and the CI jobs (step 7, Verification).
+
 ## Context
 
 `flake-parts/tests.nix` evaluates the full invariant suite against **every**
@@ -163,6 +169,14 @@ assuming the key is `munkien`, so it filters to users that have a `my.user`
 attribute. Without that, the derived lookup reintroduces a username assumption
 in a different form.
 
+> **Superseded.** That filter made the check vacuous: if the module declaring
+> `my.user` stopped being imported, the filter matched nobody and the check
+> passed on the regression it exists to catch. `tests.nix` no longer has a
+> single `hmUser`. `fleet-assertions-user-options` now runs over **every** Home
+> Manager user on every host (`hmUsers`), asserts that each one carries
+> `my.user`, and asserts that a host with `my.role = "desktop"` has at least one
+> Home Manager user.
+
 ### 5. Guard the classification itself
 
 The failure mode this can introduce: an invariant silently orphaned — defined
@@ -226,11 +240,15 @@ standard; "identical except the intentionally rescoped ones" is correct.
   import, no desktop. Its check must evaluate and its assertion names must
   include `tmpfs-root-*` and exclude `graphical-implies-sddm-*`.
 - `nix flake check` clean, `pre-commit-check` clean.
-- CI: `fleet-assertions` matrix in `.github/workflows/checks.yml` lists check
-  names by hand — a new host adds a name that is not in that matrix. **The step-7
-  kiosk would be checked by `nix flake check` but not by the `fleet-assertions`
-  job.** Derive that matrix from the flake the same way `build-hosts` now is.
-  This is a pre-existing gap, exposed by this work.
+- CI: when this plan was written, the `fleet-assertions` matrix in
+  `.github/workflows/checks.yml` listed check names by hand, so a new host's
+  check would have run under `nix flake check` but not in that job. Step 7
+  derived the matrix from the flake. The separate matrix jobs have since been
+  removed altogether: the `flake-check` job runs `nix flake check`, which
+  covers every `fleet-assertions-*` check and the evaluation of every host, and
+  `build-servers` builds every host with `my.role == "server"` from a list
+  derived from the flake. Nothing in the workflow names a host or a check by
+  hand.
 
 ## Risks
 
