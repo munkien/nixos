@@ -13,7 +13,8 @@
 #     QEMU's own process, so systemd's per-unit IP filter applies to it. No
 #     bridge, no firewall rules, nothing for Docker or libvirt to collide with.
 #
-# Nothing starts at boot: `sudo ci-runner on`, and `off` lets jobs finish.
+# No VM starts at boot: `sudo ci-runner on`, and `off` lets jobs finish. Only a
+# timer is always there, and it does nothing while the runners are off.
 {
   config,
   lib,
@@ -26,6 +27,13 @@
   baseImage = "${cfg.stateDir}/image/base.qcow2";
   slots = map toString (lib.range 1 cfg.count);
   mac = "52:54:00:12:34:56"; # The same in every VM: they never share a network.
+
+  # A VM that lived this long counts as healthy, and the next one starts at
+  # once. A shorter life counts as a failure and slows the restarts down.
+  healthySec = 60;
+
+  # Shared by `ci-runner on` and the timer.
+  imageIsStale = ''[ -n "$(find ${baseImage} -mtime +6)" ]'';
 
   # ---------------------------------------------------------------- the guest
 
@@ -84,9 +92,12 @@
     useradd -m -s /bin/bash -G docker runner
     install -d -o runner -g runner /home/runner/actions-runner
     cd /home/runner/actions-runner
-    url="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
-      | jq -r '.assets[].browser_download_url | select(test("linux-x64-[0-9.]+tar.gz$"))')"
-    curl -fsSL "$url" | runuser -u runner -- tar -xz
+    curl -fsSL -o /tmp/runner.tar.gz \
+      https://github.com/actions/runner/releases/download/v${cfg.runnerVersion}/actions-runner-linux-x64-${cfg.runnerVersion}.tar.gz
+    echo "${cfg.runnerSha256}  /tmp/runner.tar.gz" | sha256sum -c -
+    chmod 644 /tmp/runner.tar.gz
+    runuser -u runner -- tar -xzf /tmp/runner.tar.gz
+    rm /tmp/runner.tar.gz
     ./bin/installdependencies.sh
     cat > .env <<'ENV'
     LANG=C.UTF-8
@@ -109,7 +120,25 @@
     systemctl enable ci-job.service
     touch /etc/cloud/cloud-init.disabled
     sync
-    echo CI-IMAGE-OK > /dev/ttyS0
+  '';
+
+  # The serial getty hangs up ttyS0 mid-provision, which turns writes on an
+  # inherited fd into EIO. So the log goes to a file and is replayed on a fresh
+  # open, and the marker the host waits for depends on how provisioning ended,
+  # not on one write to the console: it is retried, and never sent after a
+  # failure. Off either way: without the marker the host discards the image.
+  guestImage = ''
+    #!/bin/bash
+    ok=0
+    /opt/ci/provision > /var/log/ci-provision.log 2>&1 && ok=1
+    cat /var/log/ci-provision.log > /dev/ttyS0
+    if [ "$ok" = 1 ]; then
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        echo CI-IMAGE-OK > /dev/ttyS0 && break
+        sleep 2
+      done
+    fi
+    systemctl poweroff
   '';
 
   seed = let
@@ -122,14 +151,10 @@
           (file "/opt/ci/run" "0755" guestRun)
           (file "/opt/ci/drain" "0755" guestDrain)
           (file "/opt/ci/provision" "0755" guestProvision)
+          (file "/opt/ci/image" "0755" guestImage)
           (file "/etc/systemd/system/ci-job.service" "0644" guestUnit)
         ];
-        # Off either way: without the marker the host discards the image.
-        # The serial getty hangs up ttyS0 mid-provision, which turns writes on
-        # an inherited fd into EIO. Log to a file and replay it on a fresh open.
-        runcmd = [
-          "/opt/ci/provision > /var/log/ci-provision.log 2>&1; cat /var/log/ci-provision.log > /dev/ttyS0; systemctl poweroff"
-        ];
+        runcmd = ["/opt/ci/image"];
       });
     # Public resolvers: QEMU's own forwards to the host's, which is on the tailnet.
     network = pkgs.writeText "network-config" (builtins.toJSON {
@@ -216,12 +241,15 @@
 
   runVm = pkgs.writeShellApplication {
     name = "ci-runner-vm";
-    runtimeInputs = with pkgs; [qemu_kvm coreutils];
+    runtimeInputs = with pkgs; [qemu_kvm coreutils systemd];
     text = ''
       slot="$1"
       disk="${cfg.stateDir}/slots/$slot/disk.qcow2"
       rm -f "$disk"
       qemu-img create -q -f qcow2 -F qcow2 -b ${baseImage} "$disk"
+      # systemd never forgets a restart by itself, so without this the delay
+      # between two good jobs would also grow to RestartMaxDelaySec.
+      (sleep ${toString healthySec} && systemd-notify RESTART_RESET=1) &
       exec ${qemu} ${disk "\"$disk\""} \
         -fw_cfg "name=opt/ci/jitconfig,file=${runDir}/$slot/jitconfig" \
         -monitor "unix:${runDir}/$slot/monitor,server=on,wait=off"
@@ -284,7 +312,7 @@
           if [ ! -e ${baseImage} ]; then
             echo "Building the Ubuntu image first (journalctl -fu ci-runner-image)"
             systemctl start ci-runner-image.service
-          elif [ -n "$(find ${baseImage} -mtime +6)" ]; then
+          elif ${imageIsStale}; then
             echo "The image is over a week old: rebuilding it in the background"
             systemctl start --no-block ci-runner-image.service
           fi
@@ -312,34 +340,35 @@
     '';
   };
 
-  # Everything a process needs that runs a VM, and nothing else.
-  sandbox = {
-    User = user;
-    Group = user;
-    SupplementaryGroups = ["kvm"];
-    DevicePolicy = "closed";
-    DeviceAllow = ["/dev/kvm rw"];
+  # `ci-runner on` only looks at the image's age once. This does it for runners
+  # that stay on, through the same unit.
+  refreshImage = pkgs.writeShellApplication {
+    name = "ci-runner-image-refresh";
+    runtimeInputs = with pkgs; [systemd coreutils findutils];
+    text = ''
+      on=0
+      for slot in ${lib.concatStringsSep " " slots}; do
+        # "activating" is a runner between two jobs. A drain file is `off`
+        # waiting for a job to finish.
+        case "$(systemctl show -P ActiveState "ci-runner@$slot.service")" in
+          active | activating | reloading) [ -e "${runDir}/$slot/drain" ] || on=1 ;;
+        esac
+      done
+      if [ "$on" = 0 ]; then
+        echo "The runners are off: leaving the image alone"
+      elif [ ! -e ${baseImage} ]; then
+        echo "No image yet: leaving that to 'ci-runner on'"
+      elif ${imageIsStale}; then
+        echo "The image is over a week old: rebuilding it (journalctl -fu ci-runner-image)"
+        systemctl start --no-block ci-runner-image.service
+      else
+        echo "The image is under a week old"
+      fi
+    '';
+  };
 
-    # Names still resolve on the host side, through nscd's socket.
-    IPAddressDeny = [
-      "localhost"
-      "link-local"
-      "multicast"
-      "0.0.0.0/8"
-      "10.0.0.0/8"
-      "100.64.0.0/10"
-      "172.16.0.0/12"
-      "192.168.0.0/16"
-      "::/0"
-    ];
-    ExecStartPre = lib.getExe networkGuard;
-
-    # The desktop comes first, and a VM dies before anything else does.
-    CPUWeight = 20;
-    IOWeight = 20;
-    MemoryMax = "${toString (cfg.memoryMiB + 1024)}M";
-    OOMScoreAdjust = 800;
-
+  # What every unit here can do without.
+  hardening = {
     CapabilityBoundingSet = "";
     LockPersonality = true;
     NoNewPrivileges = true;
@@ -353,13 +382,45 @@
     ProtectKernelTunables = true;
     ProtectProc = "invisible";
     ProtectSystem = "strict";
-    RestrictAddressFamilies = ["AF_UNIX" "AF_INET"];
     RestrictNamespaces = true;
     RestrictRealtime = true;
     RestrictSUIDSGID = true;
     SystemCallArchitectures = "native";
     UMask = "0077";
   };
+
+  # Everything a process needs that runs a VM, and nothing else.
+  sandbox =
+    hardening
+    // {
+      User = user;
+      Group = user;
+      SupplementaryGroups = ["kvm"];
+      DevicePolicy = "closed";
+      DeviceAllow = ["/dev/kvm rw"];
+
+      # Names still resolve on the host side, through nscd's socket.
+      IPAddressDeny = [
+        "localhost"
+        "link-local"
+        "multicast"
+        "0.0.0.0/8"
+        "10.0.0.0/8"
+        "100.64.0.0/10"
+        "172.16.0.0/12"
+        "192.168.0.0/16"
+        "::/0"
+      ];
+      ExecStartPre = lib.getExe networkGuard;
+
+      # The desktop comes first, and a VM dies before anything else does.
+      CPUWeight = 20;
+      IOWeight = 20;
+      MemoryMax = "${toString (cfg.memoryMiB + 1024)}M";
+      OOMScoreAdjust = 800;
+
+      RestrictAddressFamilies = ["AF_UNIX" "AF_INET"];
+    };
 in {
   options.my.ciRunner = {
     enable = lib.mkEnableOption "disposable GitHub Actions runners, one Ubuntu VM per job";
@@ -439,7 +500,29 @@ in {
       type = lib.types.str;
       default = "https://api.github.com";
       internal = true;
-      description = "GitHub's API; tests point it at a fake.";
+      description = ''
+        Base URL of the GitHub REST API that registrations are requested from.
+        Only GitHub Enterprise Server needs another one (`https://HOST/api/v3`).
+      '';
+    };
+
+    runnerVersion = lib.mkOption {
+      type = lib.types.strMatching "[0-9]+\\.[0-9]+\\.[0-9]+";
+      default = "2.339.1";
+      description = ''
+        Release of actions/runner installed in the image, without the `v`.
+        GitHub stops sending jobs to runners that fall too far behind, so this
+        has to follow https://github.com/actions/runner/releases.
+      '';
+    };
+
+    runnerSha256 = lib.mkOption {
+      type = lib.types.strMatching "[0-9a-f]{64}";
+      default = "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f";
+      description = ''
+        SHA-256 of `actions-runner-linux-x64-<runnerVersion>.tar.gz`, as
+        published in the release notes. The image build fails on a mismatch.
+      '';
     };
   };
 
@@ -453,6 +536,18 @@ in {
     environment.systemPackages = [control];
 
     systemd = {
+      # Daily, so that a day this machine was off does not cost a week. The
+      # service only rebuilds an image that is a week old.
+      timers.ci-runner-image-refresh = {
+        description = "Keep the CI runners' image fresh while they are on";
+        wantedBy = ["timers.target"];
+        timerConfig = {
+          OnCalendar = "daily";
+          RandomizedDelaySec = "1h";
+          Persistent = true;
+        };
+      };
+
       tmpfiles.rules =
         [
           "d ${runDir} 0750 root ${user} -"
@@ -490,27 +585,41 @@ in {
             };
         };
 
+        ci-runner-image-refresh = {
+          description = "Rebuild the CI runners' image when it is a week old and they are on";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = lib.getExe refreshImage;
+          };
+        };
+
+        # The one unit that holds the organisation's token: it talks HTTPS to
+        # GitHub and writes one file. No IP filter, apiUrl may be anywhere.
         "ci-runner-mint@" = {
           description = "Register CI runner %i for one job";
           wants = ["network-online.target"];
           after = ["network-online.target"];
           unitConfig.ConditionPathExists = "!${runDir}/%i/drain";
           restartIfChanged = false;
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = "${lib.getExe mint} %i";
-            User = user;
-            Group = user;
-            LoadCredential = ["token:${toString cfg.tokenFile}"];
-            ReadWritePaths = ["${runDir}/%i"];
-            CapabilityBoundingSet = "";
-            NoNewPrivileges = true;
-            PrivateTmp = true;
-            ProtectHome = true;
-            ProtectSystem = "strict";
-            UMask = "0077";
-            TimeoutStartSec = "infinity";
-          };
+          serviceConfig =
+            hardening
+            // {
+              Type = "oneshot";
+              ExecStart = "${lib.getExe mint} %i";
+              User = user;
+              Group = user;
+              LoadCredential = ["token:${toString cfg.tokenFile}"];
+              ReadWritePaths = ["${runDir}/%i"];
+              TimeoutStartSec = "infinity";
+
+              MemoryDenyWriteExecute = true;
+              PrivateDevices = true;
+              RemoveIPC = true;
+              # AF_UNIX: names resolve through nscd's socket.
+              RestrictAddressFamilies = ["AF_UNIX" "AF_INET" "AF_INET6"];
+              SystemCallFilter = ["@system-service" "~@privileged"];
+              SystemCallErrorNumber = "EPERM";
+            };
         };
 
         "ci-runner@" = {
@@ -531,8 +640,16 @@ in {
               # restart, so `off` would boot one more VM.
               ExecCondition = "${pkgs.coreutils}/bin/test ! -e ${runDir}/%i/drain";
               ExecStart = "${lib.getExe runVm} %i";
+              # Every start costs a registration with the organisation, so a
+              # VM that keeps dying slows down: 5 s, 13 s, 34 s, 1.5 min,
+              # 4 min, then every 10 min. A VM that lives healthySec resets that
+              # (runVm; needs systemd >= 258), and so does `ci-runner on`.
               Restart = "always";
               RestartSec = 5;
+              RestartSteps = 5;
+              RestartMaxDelaySec = 600;
+              # The reset comes from a helper beside QEMU, not the main process.
+              NotifyAccess = "all";
               TimeoutStopSec = 15;
               # A VM sees its own disk and the image, not the other VMs'.
               TemporaryFileSystem = ["${cfg.stateDir}:ro" "${runDir}:ro"];
