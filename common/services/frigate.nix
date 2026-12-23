@@ -35,10 +35,8 @@ in {
   # database and the pending-capture tree are rebuilt from scratch on every
   # reboot.
   #
-  # Scope is `config` and `storage` only, not the parent:
+  # Scope is `config` and `storage` only:
   #
-  #   - `shm` is deliberately a tmpfs (systemd.mounts below). Preserving the
-  #     parent would bind /persist over the tmpfs and defeat that.
   #   - `/media/frigate`, where the recordings actually live, is already on the
   #     bcachefs `/media` bind and needs nothing here.
   #
@@ -52,18 +50,9 @@ in {
   };
 
   systemd.tmpfiles.rules = [
-    "d /var/lib/frigate/shm 1777 root root -"
     # Remove the config the retired activation script used to copy here. Left in
     # place it would sit underneath the bind mount and drift silently.
     "r /var/lib/frigate/config/config.yml"
-  ];
-  systemd.mounts = [
-    {
-      what = "tmpfs";
-      where = "/var/lib/frigate/shm";
-      type = "tmpfs";
-      options = "size=1G,mode=1777";
-    }
   ];
 
   virtualisation.quadlet.containers.frigate = {
@@ -74,8 +63,16 @@ in {
       autoUpdate = "registry";
       name = "frigate";
 
-      # `privileged` has no dedicated quadlet option; it is a podman flag.
-      podmanArgs = ["--privileged"];
+      # Not --privileged. Frigate needs the render node for VAAPI (below) and
+      # CAP_PERFMON to read GPU utilisation; --privileged handed it every host
+      # device and capability on top, in a container that talks to cameras.
+      addCapabilities = ["PERFMON"];
+
+      # Frame buffers live in /dev/shm. This used to be a world-writable (1777)
+      # host directory bind-mounted in, where frigate also writes the resolved
+      # go2rtc.yaml -- camera URLs with credentials -- readable from the host.
+      # A container-private shm of the same size keeps it inside the container.
+      shmSize = "1g";
 
       devices = [
         "/dev/dri/renderD128:/dev/dri/renderD128"
@@ -85,7 +82,6 @@ in {
         "${frigateYaml}:/config/config.yml:ro"
         "/media/frigate:/media/frigate"
         "/etc/localtime:/etc/localtime:ro"
-        "/var/lib/frigate/shm:/dev/shm"
       ];
       environmentFiles = [
         config.age.secrets."frigate".path
@@ -97,14 +93,17 @@ in {
         "127.0.0.1:8554:8554"
         "127.0.0.1:5000:5000"
       ];
-      networks = ["internal_net"];
+      # `.ref` ("internal_net.network"), not the bare name: only the former
+      # makes quadlet order this unit after the network's own unit. With the
+      # bare name frigate could start before the network existed.
+      networks = [config.virtualisation.quadlet.networks.internal_net.ref];
     };
     # arion wired every container behind network-online.target; quadlet adds no
     # ordering, so a container that needs DNS or a registry at start could race
     # the network on a fast boot. Restored explicitly.
     unitConfig = {
-      After = ["network-online.target"];
-      Wants = ["network-online.target"];
+      After = ["network-online.target" "mosquitto.service"];
+      Wants = ["network-online.target" "mosquitto.service"];
     };
   };
 }

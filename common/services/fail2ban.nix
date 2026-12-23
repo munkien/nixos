@@ -17,7 +17,10 @@ _: {
     jails.caddy = {
       settings = {
         enabled = true;
-        port = "http,https";
+        # All ports, all protocols. The default multiport action bans TCP
+        # 80/443 only, and Caddy also serves HTTP/3 on UDP 443, so a banned
+        # client could simply carry on over QUIC.
+        banaction = "iptables-allports";
         filter = "caddy-custom";
         logpath = "/var/log/caddy/*.log";
         maxretry = 5;

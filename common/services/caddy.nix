@@ -7,12 +7,25 @@
     enable = true;
     openFirewall = true;
 
+    # {env.…} is resolved at runtime. {$…} is substituted when the Caddyfile is
+    # adapted, which writes the token in plaintext into Caddy's autosave.json
+    # under the (now persisted) data directory.
     globalConfig = ''
-      debug
-      email me@example.com
-      acme_dns cloudflare {$CLOUDFLARE_API_TOKEN}
+      acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
     '';
   };
+
+  # Caddy keeps its ACME account and issued certificates here. On a tmpfs root
+  # they were thrown away on every boot and re-issued, which runs into Let's
+  # Encrypt's limit of 5 duplicate certificates per week after a few reboots.
+  preservation.preserveAt."/persist".directories = [
+    {
+      directory = "/var/lib/caddy";
+      user = "caddy";
+      group = "caddy";
+      mode = "0700";
+    }
+  ];
 
   age.secrets."caddy-env" = {
     rekeyFile = ../../secrets/services/caddy-env.age;

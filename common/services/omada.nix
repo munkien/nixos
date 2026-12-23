@@ -7,7 +7,7 @@ _: {
 
   virtualisation.quadlet.containers.omada = {
     containerConfig = {
-      image = "mbentley/omada-controller:6.2";
+      image = "docker.io/mbentley/omada-controller:6.2";
       name = "omada-controller";
 
       environments = {

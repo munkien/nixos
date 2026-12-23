@@ -8,7 +8,11 @@
 
   # The upstream module puts the MQTT password directly in ExecStart, which
   # would place a credential in the Nix store and process arguments. Rebuild
-  # the same argument list here and inject the runtime credential instead.
+  # the same argument list here and hand the credential over in the
+  # environment instead: ebusd reads every long option from EBUSD_<OPTION>
+  # (checked against 26.1), and /proc/<pid>/environ is readable only by the
+  # service user and root, whereas /proc/<pid>/cmdline is world-readable --
+  # and Glances serves process command lines to the LAN.
   ebusdArgs = lib.cli.toCommandLineShellGNU {} (
     lib.foldr (a: b: a // b) {} [
       {
@@ -32,8 +36,9 @@
 
   ebusdScript = pkgs.writeShellScript "ebusd-service" ''
     set -eu
-    password="$(${pkgs.coreutils}/bin/cat "''${CREDENTIALS_DIRECTORY}/mqtt-password")"
-    exec ${ebusd.package}/bin/ebusd ${ebusdArgs} --mqttpass="$password" ${lib.escapeShellArgs ebusd.extraArguments}
+    EBUSD_MQTTPASS="$(${pkgs.coreutils}/bin/cat "''${CREDENTIALS_DIRECTORY}/mqtt-password")"
+    export EBUSD_MQTTPASS
+    exec ${ebusd.package}/bin/ebusd ${ebusdArgs} ${lib.escapeShellArgs ebusd.extraArguments}
   '';
 in {
   services.ebusd = {
@@ -55,7 +60,13 @@ in {
     # --enablehex unlocks the raw hex/inject/answer commands needed to write
     # raw frames and to register answers at startup. services.ebusd.readonly
     # is left at its default (false), so no --readonly is passed.
+    #
+    # --localhost: the command port (8888) accepts raw frame injection with
+    # --accesslevel=*, and its only clients are ebusctl below and Home
+    # Assistant's shell_command, both on 127.0.0.1. Without it the port is
+    # reachable from every trusted interface, i.e. the whole tailnet.
     extraArguments = [
+      "--localhost"
       "--address=30"
       "--answer"
       "--enablehex"

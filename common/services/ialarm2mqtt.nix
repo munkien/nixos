@@ -40,8 +40,8 @@ in {
     # arion wired every container behind network-online.target; quadlet adds no
     # ordering. Restored explicitly -- this one publishes to the MQTT broker.
     unitConfig = {
-      After = ["network-online.target"];
-      Wants = ["network-online.target"];
+      After = ["network-online.target" "mosquitto.service"];
+      Wants = ["network-online.target" "mosquitto.service"];
     };
   };
 
