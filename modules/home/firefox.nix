@@ -79,30 +79,38 @@
   };
 in
   lib.mkIf osConfig.my.desktop.enable {
-    home.packages = [
-      pkgs.pywalfox-native
-      # Keep the familiar `firefox` command pointing at the managed
-      # Developer Edition wrapper (with policies and profile setup).
-      (pkgs.writeShellScriptBin "firefox" ''
-        exec ${config.programs.firefox.finalPackage}/bin/firefox-devedition "$@"
-      '')
-    ];
+    home = {
+      packages = [
+        pkgs.pywalfox-native
+        # Keep the familiar `firefox` command pointing at the managed
+        # Developer Edition wrapper (with policies and profile setup).
+        (pkgs.writeShellScriptBin "firefox" ''
+          exec ${config.programs.firefox.finalPackage}/bin/firefox-devedition "$@"
+        '')
+      ];
 
-    # Firefox 161+ fails to start with "Your Firefox profile cannot be loaded"
-    # when profiles.ini is a read-only /nix/store symlink. Home Manager still
-    # installs it via home.file, so turn the link back into a writable file
-    # after the links are created.
-    home.activation.firefoxProfilesIniRealFile = lib.hm.dag.entryAfter ["linkGeneration"] ''
-      profiles_ini=${lib.escapeShellArg "${config.programs.firefox.configPath}/profiles.ini"}
+      # Firefox 161+ fails to start with "Your Firefox profile cannot be loaded"
+      # when profiles.ini is a read-only /nix/store symlink. Home Manager still
+      # installs it via home.file, so turn the link back into a writable file
+      # after the links are created.
+      #
+      # Force the link on every generation: after activation profiles.ini is a
+      # regular file again, and without force the next switch stops in
+      # checkLinkTargets ("would be clobbered") before this activation ever runs.
+      file."${config.programs.firefox.configPath}/profiles.ini".force = true;
 
-      if [ -L "$profiles_ini" ]; then
-        profiles_ini_target="$(readlink -f "$profiles_ini")"
-        run rm -f "$profiles_ini"
-        run install -m 0644 "$profiles_ini_target" "$profiles_ini"
-      elif [ -f "$profiles_ini" ] && [ ! -w "$profiles_ini" ]; then
-        run chmod 0644 "$profiles_ini"
-      fi
-    '';
+      activation.firefoxProfilesIniRealFile = lib.hm.dag.entryAfter ["linkGeneration"] ''
+        profiles_ini=${lib.escapeShellArg "${config.programs.firefox.configPath}/profiles.ini"}
+
+        if [ -L "$profiles_ini" ]; then
+          profiles_ini_target="$(readlink -f "$profiles_ini")"
+          run rm -f "$profiles_ini"
+          run install -m 0644 "$profiles_ini_target" "$profiles_ini"
+        elif [ -f "$profiles_ini" ] && [ ! -w "$profiles_ini" ]; then
+          run chmod 0644 "$profiles_ini"
+        fi
+      '';
+    };
 
     programs.firefox = {
       enable = lib.mkDefault true;
