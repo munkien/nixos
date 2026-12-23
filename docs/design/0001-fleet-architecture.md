@@ -167,7 +167,7 @@ Fix opportunistically; none is structural:
 - **Fixed.** `check-flake-file` failed `--all-systems` on `armv6l-linux`
   (`cannot bootstrap GHC on this platform`); the platforms that cannot run it
   are now excluded from `systems` in `flake-parts/default.nix`.
-- `modules/nixos/disko.nix` is an empty stub.
+- `modules/nixos/disko.nix` was an empty stub (removed 2026-12-23, together with the `disko` input).
 
 ## Sequencing
 
