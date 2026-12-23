@@ -125,7 +125,11 @@
           (file "/etc/systemd/system/ci-job.service" "0644" guestUnit)
         ];
         # Off either way: without the marker the host discards the image.
-        runcmd = ["/opt/ci/provision > /dev/ttyS0 2>&1; systemctl poweroff"];
+        # The serial getty hangs up ttyS0 mid-provision, which turns writes on
+        # an inherited fd into EIO. Log to a file and replay it on a fresh open.
+        runcmd = [
+          "/opt/ci/provision > /var/log/ci-provision.log 2>&1; cat /var/log/ci-provision.log > /dev/ttyS0; systemctl poweroff"
+        ];
       });
     # Public resolvers: QEMU's own forwards to the host's, which is on the tailnet.
     network = pkgs.writeText "network-config" (builtins.toJSON {
