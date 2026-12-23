@@ -44,10 +44,6 @@ in {
       url = "github:fzakaria/nix-auto-follow";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixos-hardware = {
-      url = "github:NixOS/nixos-hardware/master";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     preservation.url = "github:WilliButz/preservation";
     disko = {
       url = "github:nix-community/disko";
@@ -61,13 +57,6 @@ in {
       url = "github:oddlama/agenix-rekey";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    agenix-shell = {
-      url = "github:aciceri/agenix-shell";
-      inputs.nixpkgs.follows = "nixpkgs";
-      # agenix-shell pulls its own flake-parts, which brings a second
-      # nixpkgs-lib. Following ours removes the duplicate node entirely.
-      inputs.flake-parts.follows = "flake-parts";
-    };
     home-manager = {
       url = "github:nix-community/home-manager/master";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -75,14 +64,12 @@ in {
     plasma-manager = {
       url = "github:nix-community/plasma-manager";
       inputs.nixpkgs.follows = "nixpkgs";
+      # Otherwise it brings a second home-manager into the lock.
+      inputs.home-manager.follows = "home-manager";
     };
     nix-flatpak.url = "github:gmodena/nix-flatpak";
     antigravity-nix = {
       url = "github:jacopone/antigravity-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    nixvim = {
-      url = "github:nix-community/nixvim";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nix-index-database = {
@@ -163,8 +150,6 @@ in {
     #
     # The `nix-auto-follow` *input* stays: prune-lock depends on it.
     inputs.agenix-rekey.flakeModule
-    inputs.agenix-shell.flakeModules.default
-    inputs.home-manager.flakeModules.home-manager
 
     # The modular handoffs
     ./hosts.nix
