@@ -11,6 +11,7 @@
 
     ./ollama.nix
     ./nixi.nix
+    ./ci-runner.nix
   ];
 
   system.stateVersion = "26.11";

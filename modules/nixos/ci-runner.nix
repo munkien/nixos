@@ -1,0 +1,526 @@
+# Disposable GitHub Actions runners: one Ubuntu VM per job.
+#
+# A job is code someone else wrote (a pull request, an npm package), so nothing
+# it touches may outlive it or reach this machine:
+#
+#   - Every job boots a fresh overlay on a read-only Ubuntu image and gets a
+#     just-in-time runner that takes one job. The VM powers off, the overlay is
+#     recreated, and the next runner registers.
+#   - The GitHub token never enters the VM, nor the unit that runs QEMU. Only
+#     ci-runner-mint@ reads it, and hands over a registration for one job.
+#   - The VM reaches the internet, but not localhost, the LAN, Docker networks
+#     or the tailnet. QEMU's user-mode network sends all guest traffic from
+#     QEMU's own process, so systemd's per-unit IP filter applies to it. No
+#     bridge, no firewall rules, nothing for Docker or libvirt to collide with.
+#
+# Nothing starts at boot: `sudo ci-runner on`, and `off` lets jobs finish.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: let
+  cfg = config.my.ciRunner;
+  user = "ci-runner";
+  runDir = "/run/ci-runner";
+  baseImage = "${cfg.stateDir}/image/base.qcow2";
+  slots = map toString (lib.range 1 cfg.count);
+  mac = "52:54:00:12:34:56"; # The same in every VM: they never share a network.
+
+  # ---------------------------------------------------------------- the guest
+
+  # Root in the guest reads the one-job registration and drops to `runner`.
+  # Through the environment, not argv.
+  guestRun = ''
+    #!/bin/bash
+    set -euo pipefail
+    ACTIONS_RUNNER_INPUT_JITCONFIG="$(cat /sys/firmware/qemu_fw_cfg/by_name/opt/ci/jitconfig/raw)"
+    export ACTIONS_RUNNER_INPUT_JITCONFIG HOME=/home/runner USER=runner LOGNAME=runner
+    cd /home/runner/actions-runner
+    exec setpriv --reuid=runner --regid=runner --init-groups ./run.sh
+  '';
+
+  # A power button press (`ci-runner off`) waits for the running job.
+  guestDrain = ''
+    #!/bin/bash
+    while pgrep -f Runner.Worker >/dev/null; do sleep 2; done
+  '';
+
+  guestUnit = ''
+    [Unit]
+    Description=One GitHub Actions job, then power off
+    Wants=network-online.target
+    After=network-online.target docker.service
+    ConditionPathExists=/sys/firmware/qemu_fw_cfg/by_name/opt/ci/jitconfig/raw
+
+    [Service]
+    ExecStart=/opt/ci/run
+    ExecStop=/opt/ci/drain
+    ExecStopPost=systemctl poweroff --no-block
+    TimeoutStopSec=1h
+
+    [Install]
+    WantedBy=multi-user.target
+  '';
+
+  # The workspace must be ~/work/<repo>/<repo> (work_folder below) and .NET must
+  # have a directory the job may write: there is no sudo in a job.
+  guestProvision = ''
+    #!/bin/bash
+    set -euxo pipefail
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -q
+    apt-get -y -q upgrade
+    apt-get -y -q install build-essential ca-certificates curl docker.io gh git \
+      git-lfs jq python3 python3-venv rsync unzip xz-utils zip
+    curl -fsSL -o /tmp/chrome.deb \
+      https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    chmod 644 /tmp/chrome.deb
+    # Also brings the system libraries Playwright's Chromium needs.
+    apt-get -y -q install /tmp/chrome.deb
+    rm /tmp/chrome.deb
+
+    # The docker group is root in the guest. The VM is the boundary, not the user.
+    useradd -m -s /bin/bash -G docker runner
+    install -d -o runner -g runner /home/runner/actions-runner
+    cd /home/runner/actions-runner
+    url="$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
+      | jq -r '.assets[].browser_download_url | select(test("linux-x64-[0-9.]+tar.gz$"))')"
+    curl -fsSL "$url" | runuser -u runner -- tar -xz
+    ./bin/installdependencies.sh
+    cat > .env <<'ENV'
+    LANG=C.UTF-8
+    ImageOS=ubuntu24
+    PATH=/home/runner/.dotnet:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    RUNNER_TOOL_CACHE=/home/runner/toolcache
+    AGENT_TOOLSDIRECTORY=/home/runner/toolcache
+    DOTNET_INSTALL_DIR=/home/runner/.dotnet
+    DOTNET_ROOT=/home/runner/.dotnet
+    DOTNET_CLI_TELEMETRY_OPTOUT=1
+    DOTNET_NOLOGO=1
+    ENV
+    chown runner:runner .env
+
+    for image in ${lib.escapeShellArgs cfg.dockerImages}; do docker pull -q "$image"; done
+
+    # Each boot lives for one job; the image itself is rebuilt instead.
+    systemctl disable apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+    echo qemu_fw_cfg > /etc/modules-load.d/ci.conf
+    systemctl enable ci-job.service
+    touch /etc/cloud/cloud-init.disabled
+    sync
+    echo CI-IMAGE-OK > /dev/ttyS0
+  '';
+
+  seed = let
+    file = path: permissions: content: {inherit path permissions content;};
+    userData = pkgs.writeText "user-data" ("#cloud-config\n"
+      + builtins.toJSON {
+        ssh_pwauth = false;
+        users = [];
+        write_files = [
+          (file "/opt/ci/run" "0755" guestRun)
+          (file "/opt/ci/drain" "0755" guestDrain)
+          (file "/opt/ci/provision" "0755" guestProvision)
+          (file "/etc/systemd/system/ci-job.service" "0644" guestUnit)
+        ];
+        # Off either way: without the marker the host discards the image.
+        runcmd = ["/opt/ci/provision > /dev/ttyS0 2>&1; systemctl poweroff"];
+      });
+    # Public resolvers: QEMU's own forwards to the host's, which is on the tailnet.
+    network = pkgs.writeText "network-config" (builtins.toJSON {
+      version = 2;
+      ethernets.nic = {
+        match.macaddress = mac;
+        dhcp4 = true;
+        dhcp4-overrides.use-dns = false;
+        nameservers.addresses = cfg.dns;
+      };
+    });
+    meta = pkgs.writeText "meta-data" "instance-id: ci-image\nlocal-hostname: ci\n";
+  in
+    pkgs.runCommand "ci-runner-seed.iso" {nativeBuildInputs = [pkgs.xorriso];} ''
+      cp ${userData} user-data; cp ${network} network-config; cp ${meta} meta-data
+      xorriso -as genisoimage -quiet -output $out -volid cidata -joliet -rock \
+        user-data network-config meta-data
+    '';
+
+  # ----------------------------------------------------------------- the host
+
+  qemu = lib.concatStringsSep " " [
+    "${pkgs.qemu_kvm}/bin/qemu-system-x86_64"
+    "-nodefaults -no-user-config -display none -no-reboot -serial stdio"
+    "-machine q35,accel=kvm -cpu host,svm=off,vmx=off"
+    "-smp ${toString cfg.cores} -m ${toString cfg.memoryMiB}"
+    "-sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"
+    "-device virtio-rng-pci"
+    "-netdev user,id=net,ipv6=off -device virtio-net-pci,netdev=net,mac=${mac}"
+    "-device virtio-blk-pci,drive=disk"
+  ];
+  # The disk is thrown away, so nothing needs to be flushed to it.
+  disk = path: "-drive if=none,id=disk,format=qcow2,cache=unsafe,discard=unmap,file=${path}";
+
+  # Proves the IP filter is on: systemd only logs a warning when the kernel
+  # cannot apply it, and the VM would then reach everything this host can.
+  networkGuard = pkgs.writeShellApplication {
+    name = "ci-runner-network-guard";
+    runtimeInputs = [pkgs.python3Minimal];
+    text = ''
+      python3 - <<'PY'
+      import socket, sys
+      for host in ("127.0.0.1", "192.168.1.1", "100.100.100.100"):
+          try:
+              socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", (host, 9))
+          except PermissionError:
+              continue
+          except OSError as error:
+              sys.exit(f"cannot tell whether {host} is blocked: {error}")
+          sys.exit(f"{host} is reachable: the IP filter is not active, not starting")
+      PY
+    '';
+  };
+
+  mint = pkgs.writeShellApplication {
+    name = "ci-runner-mint";
+    runtimeInputs = with pkgs; [curl jq coreutils];
+    text = ''
+      slot="$1"
+      api() {
+        curl -fsS --max-time 30 \
+          -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$CREDENTIALS_DIRECTORY/token")") \
+          -H 'Accept: application/vnd.github+json' \
+          -H 'Content-Type: application/json' "$@"
+      }
+      register() {
+        local group body
+        # No fallback to the Default group: that one is open to every repository.
+        group="$(api "${cfg.apiUrl}/orgs/${cfg.organization}/actions/runner-groups?per_page=100" \
+          | jq -er --arg g ${lib.escapeShellArg cfg.group} '.runner_groups[] | select(.name == $g) | .id')" || return 1
+        body="$(jq -cn --argjson g "$group" --arg n "${config.networking.hostName}-$slot-$(date +%s)" \
+          --argjson l ${lib.escapeShellArg (builtins.toJSON cfg.labels)} \
+          '{name: $n, runner_group_id: $g, labels: $l, work_folder: "../work"}')"
+        api -X POST -d "$body" "${cfg.apiUrl}/orgs/${cfg.organization}/actions/runners/generate-jitconfig" \
+          | jq -er .encoded_jit_config > "${runDir}/$slot/jitconfig"
+      }
+      # Retries here: a failed dependency would leave ci-runner@ down for good.
+      until register; do
+        echo "No registration from GitHub (network, token or group '${cfg.group}'); again in 60 s" >&2
+        sleep 60
+      done
+    '';
+  };
+
+  runVm = pkgs.writeShellApplication {
+    name = "ci-runner-vm";
+    runtimeInputs = with pkgs; [qemu_kvm coreutils];
+    text = ''
+      slot="$1"
+      disk="${cfg.stateDir}/slots/$slot/disk.qcow2"
+      rm -f "$disk"
+      qemu-img create -q -f qcow2 -F qcow2 -b ${baseImage} "$disk"
+      exec ${qemu} ${disk "\"$disk\""} \
+        -fw_cfg "name=opt/ci/jitconfig,file=${runDir}/$slot/jitconfig" \
+        -monitor "unix:${runDir}/$slot/monitor,server=on,wait=off"
+    '';
+  };
+
+  buildImage = pkgs.writeShellApplication {
+    name = "ci-runner-image";
+    runtimeInputs = with pkgs; [qemu_kvm curl coreutils gnugrep];
+    text = ''
+      cd ${cfg.stateDir}/image
+      rm -f new.qcow2 console.log
+      name=noble-server-cloudimg-amd64.img
+      url=https://cloud-images.ubuntu.com/noble/current
+      curl -fsS --retry 3 -o new.qcow2 "$url/$name"
+      sum="$(curl -fsS --retry 3 "$url/SHA256SUMS" | grep -F "*$name" | cut -d' ' -f1)"
+      echo "$sum  new.qcow2" | sha256sum -c -
+      qemu-img resize -q new.qcow2 ${toString cfg.diskGiB}G
+      ${qemu} ${disk "new.qcow2"} \
+        -drive if=none,id=seed,format=raw,readonly=on,file=${seed} \
+        -device virtio-blk-pci,drive=seed | tee console.log
+      if ! grep -q '^CI-IMAGE-OK' console.log; then
+        rm -f new.qcow2
+        echo "The image did not finish; see the log above. The old one stays." >&2
+        exit 1
+      fi
+      # A rename: VMs already running keep the image they opened.
+      mv new.qcow2 ${baseImage}
+    '';
+  };
+
+  control = pkgs.writeShellApplication {
+    name = "ci-runner";
+    runtimeInputs = with pkgs; [socat systemd coreutils findutils];
+    text = ''
+      drains=(${lib.concatMapStringsSep " " (n: "${runDir}/${n}/drain") slots})
+      units=(${lib.concatMapStringsSep " " (n: "ci-runner@${n}.service") slots})
+      case "''${1:-}" in
+        on)
+          if [ ! -e ${baseImage} ]; then
+            echo "Building the Ubuntu image first (journalctl -fu ci-runner-image)"
+            systemctl start ci-runner-image.service
+          elif [ -n "$(find ${baseImage} -mtime +6)" ]; then
+            echo "The image is over a week old: rebuilding it in the background"
+            systemctl start --no-block ci-runner-image.service
+          fi
+          rm -f "''${drains[@]}"
+          systemctl start --no-block "''${units[@]}"
+          ;;
+        off)
+          touch "''${drains[@]}"
+          for slot in ${lib.concatStringsSep " " slots}; do
+            if ! systemctl is-active -q "ci-runner@$slot.service" \
+              || ! echo system_powerdown | socat - "UNIX-CONNECT:${runDir}/$slot/monitor" >/dev/null 2>&1; then
+              # Not booted yet: no job to finish.
+              systemctl stop "ci-runner@$slot.service" "ci-runner-mint@$slot.service"
+            fi
+          done
+          echo "Idle runners stop now, busy ones after their job"
+          ;;
+        kill)
+          touch "''${drains[@]}"
+          systemctl stop "''${units[@]}" 'ci-runner-mint@*.service'
+          ;;
+        status) systemctl --no-pager list-units --all 'ci-runner*' ;;
+        *) echo "usage: sudo ci-runner on|off|kill|status" >&2; exit 2 ;;
+      esac
+    '';
+  };
+
+  # Everything a process needs that runs a VM, and nothing else.
+  sandbox = {
+    User = user;
+    Group = user;
+    SupplementaryGroups = ["kvm"];
+    DevicePolicy = "closed";
+    DeviceAllow = ["/dev/kvm rw"];
+
+    # Names still resolve on the host side, through nscd's socket.
+    IPAddressDeny = [
+      "localhost"
+      "link-local"
+      "multicast"
+      "0.0.0.0/8"
+      "10.0.0.0/8"
+      "100.64.0.0/10"
+      "172.16.0.0/12"
+      "192.168.0.0/16"
+      "::/0"
+    ];
+    ExecStartPre = lib.getExe networkGuard;
+
+    # The desktop comes first, and a VM dies before anything else does.
+    CPUWeight = 20;
+    IOWeight = 20;
+    MemoryMax = "${toString (cfg.memoryMiB + 1024)}M";
+    OOMScoreAdjust = 800;
+
+    CapabilityBoundingSet = "";
+    LockPersonality = true;
+    NoNewPrivileges = true;
+    PrivateTmp = true;
+    ProtectClock = true;
+    ProtectControlGroups = true;
+    ProtectHome = true;
+    ProtectHostname = true;
+    ProtectKernelLogs = true;
+    ProtectKernelModules = true;
+    ProtectKernelTunables = true;
+    ProtectProc = "invisible";
+    ProtectSystem = "strict";
+    RestrictAddressFamilies = ["AF_UNIX" "AF_INET"];
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    SystemCallArchitectures = "native";
+    UMask = "0077";
+  };
+in {
+  options.my.ciRunner = {
+    enable = lib.mkEnableOption "disposable GitHub Actions runners, one Ubuntu VM per job";
+
+    organization = lib.mkOption {
+      type = lib.types.str;
+      description = "GitHub organisation the runners register with.";
+    };
+
+    group = lib.mkOption {
+      type = lib.types.str;
+      description = ''
+        Runner group in the organisation. The group decides which repositories
+        may run code here, so it must exist and be limited to those.
+      '';
+    };
+
+    labels = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      description = "Labels a job's `runs-on` is matched against.";
+    };
+
+    tokenFile = lib.mkOption {
+      type = lib.types.path;
+      description = ''
+        File with a fine-grained token for the organisation, with "Self-hosted
+        runners: read and write" and nothing else.
+      '';
+    };
+
+    stateDir = lib.mkOption {
+      type = lib.types.path;
+      description = ''
+        Where the image and the VMs' disks live. No default: the root is a
+        small tmpfs, so the host has to name a real disk. Nothing in it is
+        worth keeping.
+      '';
+    };
+
+    count = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 1;
+      description = "VMs, and so jobs, at a time.";
+    };
+
+    cores = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 4;
+      description = "Virtual CPUs per VM.";
+    };
+
+    memoryMiB = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 8192;
+      description = "Memory per VM.";
+    };
+
+    diskGiB = lib.mkOption {
+      type = lib.types.ints.positive;
+      default = 40;
+      description = "Largest size a VM's disk may grow to.";
+    };
+
+    dns = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = ["1.1.1.1" "9.9.9.9"];
+      description = "Public resolvers for the VMs.";
+    };
+
+    dockerImages = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [];
+      description = "Images pulled into the VM image, so jobs need not.";
+    };
+
+    apiUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "https://api.github.com";
+      internal = true;
+      description = "GitHub's API; tests point it at a fake.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    users.users.${user} = {
+      isSystemUser = true;
+      group = user;
+    };
+    users.groups.${user} = {};
+
+    environment.systemPackages = [control];
+
+    systemd = {
+      tmpfiles.rules =
+        [
+          "d ${cfg.stateDir} 0750 root ${user} -"
+          "d ${cfg.stateDir}/image 0700 ${user} ${user} -"
+          "d ${cfg.stateDir}/slots 0750 root ${user} -"
+          "d ${runDir} 0750 root ${user} -"
+        ]
+        ++ lib.concatMap (n: [
+          "d ${cfg.stateDir}/slots/${n} 0700 ${user} ${user} -"
+          "d ${runDir}/${n} 0700 ${user} ${user} -"
+        ])
+        slots;
+
+      services = {
+        ci-runner-image = {
+          description = "Build the Ubuntu image the CI runners boot";
+          wants = ["network-online.target"];
+          after = ["network-online.target"];
+          unitConfig.RequiresMountsFor = [cfg.stateDir];
+          restartIfChanged = false;
+          serviceConfig =
+            sandbox
+            // {
+              Type = "oneshot";
+              ExecStart = lib.getExe buildImage;
+              ReadWritePaths = ["${cfg.stateDir}/image"];
+              TimeoutStartSec = "1h";
+            };
+        };
+
+        "ci-runner-mint@" = {
+          description = "Register CI runner %i for one job";
+          wants = ["network-online.target"];
+          after = ["network-online.target"];
+          unitConfig.ConditionPathExists = "!${runDir}/%i/drain";
+          restartIfChanged = false;
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${lib.getExe mint} %i";
+            User = user;
+            Group = user;
+            LoadCredential = ["token:${toString cfg.tokenFile}"];
+            ReadWritePaths = ["${runDir}/%i"];
+            CapabilityBoundingSet = "";
+            NoNewPrivileges = true;
+            PrivateTmp = true;
+            ProtectHome = true;
+            ProtectSystem = "strict";
+            UMask = "0077";
+            TimeoutStartSec = "infinity";
+          };
+        };
+
+        "ci-runner@" = {
+          description = "CI runner %i: one job in a fresh Ubuntu VM";
+          requires = ["ci-runner-mint@%i.service"];
+          after = ["ci-runner-mint@%i.service"];
+          unitConfig = {
+            ConditionPathExists = baseImage;
+            RequiresMountsFor = [cfg.stateDir];
+            StartLimitIntervalSec = 0;
+          };
+          # A rebuild must not end a running job.
+          restartIfChanged = false;
+          serviceConfig =
+            sandbox
+            // {
+              # Not a ConditionPathExists: systemd skips those on an automatic
+              # restart, so `off` would boot one more VM.
+              ExecCondition = "${pkgs.coreutils}/bin/test ! -e ${runDir}/%i/drain";
+              ExecStart = "${lib.getExe runVm} %i";
+              Restart = "always";
+              RestartSec = 5;
+              TimeoutStopSec = 15;
+              # A VM sees its own disk and the image, not the other VMs'.
+              TemporaryFileSystem = ["${cfg.stateDir}:ro" "${runDir}:ro"];
+              BindReadOnlyPaths = [baseImage];
+              BindPaths = ["${cfg.stateDir}/slots/%i" "${runDir}/%i"];
+            };
+        };
+      };
+    };
+
+    assertions = [
+      {
+        assertion = cfg.stateDir != "/var/lib" && !(lib.hasPrefix "/run" cfg.stateDir) && !(lib.hasPrefix "/tmp" cfg.stateDir);
+        message = "my.ciRunner.stateDir must be on a real disk: a VM's disk fills a tmpfs.";
+      }
+      {
+        assertion = config.services.nscd.enable;
+        message = "my.ciRunner needs services.nscd: the image build cannot reach the host's resolver itself.";
+      }
+    ];
+  };
+}
