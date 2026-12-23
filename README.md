@@ -37,6 +37,30 @@ This repository houses the strictly declarative configuration for Munkiens' flee
 └── justfile               # Deployment & maintenance recipes (test/switch/update/deploy)
 ```
 
+### Adding a service
+
+A service on `server-home-1` touches the same few places every time:
+
+1. **`common/services/<name>.nix`** — the service itself (a NixOS module or a
+   `virtualisation.quadlet.containers.<name>`). Fully qualify the image
+   (`docker.io/…`) and bind container ports to `127.0.0.1` unless the LAN must
+   reach them.
+2. **State** — mount `/var/lib/<name>` and add it to
+   `preservation.preserveAt."/persist".directories`, with a `d` tmpfiles rule
+   for containers. Never mount `/persist/...` directly. Root is a tmpfs:
+   anything not preserved is gone at the next boot.
+3. **Backup** — if losing that state would hurt, add `/persist/var/lib/<name>`
+   to `my.backup.paths` (see `common/services/backup.nix`).
+4. **Secrets** — declare `age.secrets.<name>.rekeyFile =
+   ../../secrets/services/<name>.age`. The owner creates and rekeys the file
+   (section 4); a declared secret whose file is missing fails evaluation.
+5. **`hosts/server-home-1/default.nix`** — import the module and declare
+   exposure under `my.services.<name>`: `hostname` + `proxyPort` for a Caddy
+   vhost behind Authelia, or `ports` for a direct firewall opening. Gatus
+   checks are derived from this entry; nothing to add there.
+6. New files must be `git add`ed before `nix flake check` can see them. Then
+   commit and push `main`; CI promotes it to `deploy` (section 6).
+
 ### Adding a host
 
 Adding a machine is meant to be cheap. A new host needs:

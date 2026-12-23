@@ -164,19 +164,21 @@ never been restored from is a hope, not a backup — do the test restore.
 
 **Why.** Every host builds and activates, as root, whatever `deploy` points at.
 The intent is that only the `promote` job in `.github/workflows/checks.yml`
-moves it. **Nothing enforces that yet**: `deploy` has no rule at all, so anyone
-with write access (or a leaked token) can push to it directly and skip CI.
-`main` has one ruleset ("Copilot review for default branch": no deletion, no
-force-push) but no required status checks.
+moves it. That is only partly enforced: the ruleset "Protect deploy branch"
+(created 2026-12-23) blocks deleting and force-pushing `deploy`, but anyone with
+write access (or a leaked token) can still fast-forward it directly and skip
+CI. `main` has one ruleset ("Copilot review for default branch": no deletion,
+no force-push) but no required status checks.
 
-**Do.** GitHub → repository → Settings → Rules → Rulesets → New branch ruleset:
+**Do.** GitHub → repository → Settings → Rules → Rulesets → "Protect deploy
+branch":
 
-- Target branch `deploy`. Enable *Restrict updates*, *Restrict deletions* and
-  *Block force pushes*.
+- Enable *Restrict updates* as well.
 - The `promote` job pushes with the workflow's `GITHUB_TOKEN`, so the rule must
   still let GitHub Actions through (bypass list). Whether GitHub offers that
   for this repository has not been checked; if it does not, the job needs a
-  different credential and the workflow has to change with it.
+  different credential and the workflow has to change with it. Until then,
+  leave *Restrict updates* off, or promotion stops working.
 
 Consider, separately, a rule on `main` that requires the jobs of "Fleet checks"
 (`flake-check` and `build-servers (server-home-1)`) before a pull request can be
