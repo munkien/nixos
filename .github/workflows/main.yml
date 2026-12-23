@@ -64,7 +64,8 @@ jobs:
       # A branch pushed with GITHUB_TOKEN does not trigger `pull_request`
       # workflows, which is why earlier bot PRs never had a single check run on
       # them. workflow_dispatch is the documented exception, and the results
-      # attach to the commit, so they show up on the pull request.
+      # attach to the commit, so they show up on the pull request. When that run
+      # succeeds, automerge-flake-update.yml merges the pull request.
       - name: Run Fleet checks on the update branch
         if: steps.pr.outputs.changed == 'true'
         env:

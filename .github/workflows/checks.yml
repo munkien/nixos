@@ -92,11 +92,16 @@ jobs:
       - name: Build ${{ matrix.host }}
         run: nix build --no-link -L ".#nixosConfigurations.${{ matrix.host }}.config.system.build.toplevel"
 
-  # Advance `deploy` to this commit. Only for pushes to main, only when every
-  # job above succeeded, and only as a fast-forward.
+  # Advance `deploy` to this commit. Only for main, only when every job above
+  # succeeded, and only as a fast-forward. A manual dispatch on main counts as
+  # well: that is how a lock update merged by automerge-flake-update.yml gets
+  # promoted (a merge made with GITHUB_TOKEN triggers no push event), and it
+  # lets a promotion be retried by hand.
   promote:
     needs: [flake-check, build-servers]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: write
