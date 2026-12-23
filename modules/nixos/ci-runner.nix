@@ -249,6 +249,26 @@
     '';
   };
 
+  # stateDir lives under /scratch, which is owned by a normal user. tmpfiles
+  # refuses to create a root-owned child below a user-owned directory (unsafe
+  # path transition), so prepare the tree in a root oneshot instead.
+  setupDirs = pkgs.writeShellApplication {
+    name = "ci-runner-dirs";
+    runtimeInputs = [pkgs.coreutils];
+    text = let
+      dir = mode: owner: path: ''
+        install -d ${lib.escapeShellArg path}
+        chown ${owner} ${lib.escapeShellArg path}
+        chmod ${mode} ${lib.escapeShellArg path}
+      '';
+    in ''
+      ${dir "0750" "root:${user}" cfg.stateDir}
+      ${dir "0700" "${user}:${user}" "${cfg.stateDir}/image"}
+      ${dir "0750" "root:${user}" "${cfg.stateDir}/slots"}
+      ${lib.concatMapStringsSep "\n" (n: dir "0700" "${user}:${user}" "${cfg.stateDir}/slots/${n}") slots}
+    '';
+  };
+
   control = pkgs.writeShellApplication {
     name = "ci-runner";
     runtimeInputs = with pkgs; [socat systemd coreutils findutils];
@@ -431,22 +451,29 @@ in {
     systemd = {
       tmpfiles.rules =
         [
-          "d ${cfg.stateDir} 0750 root ${user} -"
-          "d ${cfg.stateDir}/image 0700 ${user} ${user} -"
-          "d ${cfg.stateDir}/slots 0750 root ${user} -"
           "d ${runDir} 0750 root ${user} -"
         ]
         ++ lib.concatMap (n: [
-          "d ${cfg.stateDir}/slots/${n} 0700 ${user} ${user} -"
           "d ${runDir}/${n} 0700 ${user} ${user} -"
         ])
         slots;
 
       services = {
+        ci-runner-dirs = {
+          description = "Prepare state directories for CI runners";
+          unitConfig.RequiresMountsFor = [cfg.stateDir];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = lib.getExe setupDirs;
+          };
+        };
+
         ci-runner-image = {
           description = "Build the Ubuntu image the CI runners boot";
+          requires = ["ci-runner-dirs.service"];
           wants = ["network-online.target"];
-          after = ["network-online.target"];
+          after = ["ci-runner-dirs.service" "network-online.target"];
           unitConfig.RequiresMountsFor = [cfg.stateDir];
           restartIfChanged = false;
           serviceConfig =
@@ -484,8 +511,8 @@ in {
 
         "ci-runner@" = {
           description = "CI runner %i: one job in a fresh Ubuntu VM";
-          requires = ["ci-runner-mint@%i.service"];
-          after = ["ci-runner-mint@%i.service"];
+          requires = ["ci-runner-dirs.service" "ci-runner-mint@%i.service"];
+          after = ["ci-runner-dirs.service" "ci-runner-mint@%i.service"];
           unitConfig = {
             ConditionPathExists = baseImage;
             RequiresMountsFor = [cfg.stateDir];
