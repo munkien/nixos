@@ -8,9 +8,6 @@
     ../../users/munkien
     ./filesystem.nix
 
-    # Shared fleet profile options (`my.role`, `my.services`, ...)
-    ../../modules/nixos/profile.nix
-
     # Quadlet: declares Podman containers as systemd units. This module is the
     # declaration surface for `virtualisation.quadlet`; the containers
     # themselves live in common/services/*.nix.
@@ -33,14 +30,10 @@
     ../../common/services/ialarm2mqtt.nix
     ../../common/services/matterjs-server.nix
     ../../common/services/gatus.nix
+    ../../common/services/backup.nix
   ];
 
   system.stateVersion = "26.11";
-
-  # Enable Podman group for rootless containers
-  users.groups.podman = {
-    name = "podman";
-  };
 
   my = {
     role = "server";
@@ -52,9 +45,10 @@
     # Run the Paseo daemon as a user service (defined in modules/home/paseo.nix).
     # The server is headless, so no login session opens at boot; linger below
     # starts the user manager at boot and keeps it running without a login.
-    # Bind to all interfaces so LAN/Tailscale clients can reach it directly; the
-    # firewall only opens 6767 on this host's trusted networks, and named hosts
-    # must be in the daemon's Host allowlist.
+    # Bind to all interfaces so LAN/Tailscale clients can reach it directly.
+    # my.services.paseo.ports below opens 6767 on every interface, i.e. the
+    # whole LAN (a deliberate choice, 2026-12-23). The Host allowlist only
+    # rejects unexpected names; it is not authentication.
     user.paseo = {
       enable = true;
       listen = "0.0.0.0:6767";

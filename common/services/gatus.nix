@@ -1,38 +1,123 @@
-_: {
-  services.gatus = {
-    enable = true;
+{
+  config,
+  lib,
+  ...
+}: let
+  cfg = config.my.gatus;
+  services = config.my.services;
 
-    # This translates directly into the Gatus config.yaml
-    settings = {
-      endpoints = [
-        # 1. HTTP Monitor (e.g., Frigate)
-        {
-          name = "Frigate Web UI";
-          group = "Smart Home";
-          url = "http://localhost:5000"; # Replace with actual container IP or hostname
-          interval = "1m";
-          conditions = [
-            "[STATUS] == 200"
-            "[RESPONSE_TIME] < 500"
-          ];
-        }
+  # Three failures in a row before alerting, two successes before resolving:
+  # a container restarting for an auto-update should not page anyone.
+  alerts = lib.optional cfg.ntfy.enable {
+    type = "ntfy";
+    failure-threshold = 3;
+    success-threshold = 2;
+    send-on-resolved = true;
+  };
 
-        # 2. TCP/MQTT Monitor (e.g., Mosquitto)
-        {
-          name = "Mosquitto MQTT";
-          group = "Smart Home";
-          url = "tcp://localhost:1883";
-          interval = "1m";
-          conditions = [
-            "[CONNECTED] == true"
-          ];
-        }
+  # The port a service answers on locally: its proxy target if it has one,
+  # otherwise the first port it opens.
+  localPort = s:
+    if s.proxyPort != null
+    then s.proxyPort
+    else if s.ports != []
+    then builtins.head s.ports
+    else null;
+
+  # One TCP check per declared service. Derived from my.services (ADR 0002,
+  # decision 4) instead of a hand-written list, which is how this file came to
+  # watch two services out of ten.
+  localEndpoints =
+    lib.mapAttrsToList (name: s: {
+      inherit name alerts;
+      group = "Local";
+      url = "tcp://127.0.0.1:${toString (localPort s)}";
+      interval = "1m";
+      conditions = ["[CONNECTED] == true"];
+    })
+    (lib.filterAttrs (name: s: name != "gatus" && localPort s != null) services);
+
+  # The path a browser takes: DNS name -> Caddy -> (Authelia) -> service, with
+  # a real certificate. This is the path that actually breaks -- e.g. when
+  # Caddy cannot obtain a certificate, every local check above stays green.
+  vhostEndpoints =
+    lib.mapAttrsToList (name: s: {
+      name = "${name} (${s.hostname})";
+      inherit alerts;
+      group = "Via Caddy";
+      url = "https://${s.hostname}";
+      interval = "2m";
+      conditions = [
+        # Behind forward_auth an anonymous request is redirected to the portal,
+        # which answers 200; anything below 500 means the proxy chain is alive.
+        "[STATUS] < 500"
+        "[CERTIFICATE_EXPIRATION] > 168h"
       ];
+    })
+    (lib.filterAttrs (_: s: s.hostname != null) services);
 
-      # Optional: Serve the Gatus UI on a specific port
-      web.port = 8080;
+  # Services that open no port in my.services but still listen locally.
+  extraEndpoints = lib.optional config.services.ebusd.enable {
+    name = "ebusd";
+    inherit alerts;
+    group = "Local";
+    url = "tcp://127.0.0.1:${toString config.services.ebusd.port}";
+    interval = "1m";
+    conditions = ["[CONNECTED] == true"];
+  };
+
+  vhosts = lib.filter (h: h != null) (lib.mapAttrsToList (_: s: s.hostname) services);
+in {
+  options.my.gatus.ntfy = {
+    enable = lib.mkEnableOption ''
+      ntfy alerts from Gatus. Requires the agenix secret
+      secrets/services/gatus-env.age to exist (and to be rekeyed), containing
+      one line: NTFY_TOPIC=<a long random topic name>
+    '';
+
+    url = lib.mkOption {
+      type = lib.types.str;
+      default = "https://ntfy.sh";
+      description = "ntfy server to publish alerts to.";
     };
   };
 
-  # Exposure (firewall) is declared by the host via my.services.
+  config = lib.mkMerge [
+    {
+      services.gatus = {
+        enable = true;
+
+        # This translates directly into the Gatus config.yaml
+        settings = {
+          endpoints = localEndpoints ++ extraEndpoints ++ vhostEndpoints;
+          web.port = 8080;
+        };
+      };
+
+      # The vhost names have no public DNS record; clients resolve them through
+      # the LAN/tailnet resolver. The server must reach its own Caddy for the
+      # vhost checks regardless of which resolver it happens to use.
+      networking.hosts."127.0.0.1" = vhosts;
+
+      # Exposure (firewall) is declared by the host via my.services.
+    }
+
+    (lib.mkIf cfg.ntfy.enable {
+      # The topic name is the only thing protecting an ntfy.sh topic, so it is a
+      # secret. Gatus expands ''${NTFY_TOPIC} from its environment.
+      age.secrets.gatus-env = {
+        rekeyFile = ../../secrets/services/gatus-env.age;
+        mode = "0400";
+      };
+
+      services.gatus = {
+        environmentFile = config.age.secrets.gatus-env.path;
+        settings.alerting.ntfy = {
+          inherit (cfg.ntfy) url;
+          topic = "\${NTFY_TOPIC}";
+          priority = 4;
+        };
+      };
+    })
+  ];
 }
