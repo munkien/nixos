@@ -27,6 +27,42 @@ applies it; nothing reaches a host if CI is red.
 
 ---
 
+## 0. Fix DNSSEC for munkie.dk (the vhosts are down until this is done)
+
+**Why.** `ha.munkie.dk`, `frigate.munkie.dk` and `authelia.munkie.dk` do not
+resolve on validating resolvers, and Caddy cannot obtain certificates for
+them. Checked 2026-12-23:
+
+```console
+$ dig NS munkie.dk @1.1.1.1
+;; status: SERVFAIL
+; EDE: 9 (DNSKEY Missing): (no SEP matching the DS found for munkie.dk.)
+```
+
+The `.dk` registry publishes a DS record for the domain, but Cloudflare (the
+name servers, `donald`/`karsyn.ns.cloudflare.com`) serves no matching DNSKEY.
+That is what a domain looks like when DNSSEC was switched off at Cloudflare
+(or the zone was re-created) while the old DS record stayed at the registry.
+With validation disabled (`dig +cd`) the zone answers normally, so the records
+themselves are fine. Caddy's log on the server shows the consequence:
+`could not determine zone for domain "_acme-challenge.authelia.munkie.dk":
+unexpected response code 'SERVFAIL'`.
+
+Nothing in this repository can fix it.
+
+**Do.** One of:
+
+- Cloudflare dashboard → munkie.dk → DNS → Settings → DNSSEC → enable, then
+  copy the DS record it shows to the registrar (Punktum dk / your registrar's
+  self-service) replacing the old one; or
+- remove the DS record at the registrar and leave DNSSEC off.
+
+**Worked when.** `dig NS munkie.dk @1.1.1.1` answers `NOERROR` (allow up to a
+day for the registry and caches), and on server-home-1
+`sudo journalctl -u caddy -f` shows `certificate obtained successfully` for
+the three names. Caddy retries by itself; its state is now preserved under
+`/persist/var/lib/caddy`, so the certificates survive reboots.
+
 ## 1. Log Tailscale back in on pc-anders
 
 **Why.** `tailscale status` on pc-anders prints `Logged out`. The likely cause:
