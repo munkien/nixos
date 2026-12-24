@@ -6,3 +6,9 @@
 # with repository write access, or a leaked token, can create without the
 # owner's key. The principal is for comin's log output; comin matches by key.
 munkien@gmail.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBHBrIzRbUZF4n3SuvZHjzuFv+8vfQrS7Yvov+hjGWJ1
+
+# No-passphrase SSH key used by automated AI commits in this repo (it is a
+# repo-scoped deploy key with write access; see docs/manual-steps.md). Kept
+# separate from the owner's key so it can be rotated or revoked without
+# touching interactive access. Not a GitHub web-flow or shared CI key.
+ai-agents@munkien ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJlEvnQ0TjTfTYxaDvWYCdttIxJPfYN4T3iEkhL3TLt
