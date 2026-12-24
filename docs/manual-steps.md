@@ -163,6 +163,21 @@ commit pushed with a leaked token, but only if the GitHub rules actually keep
   disabled in `modules/nixos/comin.nix` (`branches.testing.name = ""`), so it no
   longer deploys such a branch; the rulesets below still keep the refs closed.
 
+**Promotion is blocked right now (2026-12-24).** The ruleset "Protect deploy"
+(matches `*deploy*`, updated 2026-12-24 12:45) restricts updates and lets only
+deploy keys bypass. The `promote` job pushes with `GITHUB_TOKEN`, so since
+then it fails with `GH013: Cannot update this protected ref`; `deploy` is
+stuck at `f0d5b45` and nothing newer reaches the hosts. Pick one:
+
+- remove *Restrict updates* from "Protect deploy" (back to how it worked); or
+- keep it and give CI a credential that may bypass: create a new SSH key
+  pair, add the public half under Settings → Deploy keys with write access,
+  store the private half as the Actions secret `DEPLOY_PUSH_KEY`, and have the
+  `promote` job check out with `ssh-key: ${{ secrets.DEPLOY_PUSH_KEY }}`
+  (the workflow change is not made yet). Do not reuse the AI commit key.
+
+Then re-run promotion: Actions → Fleet checks → Run workflow on `main`.
+
 **Do.** GitHub → repository → Settings → Rules → Rulesets → "Protect deploy
 branch":
 
