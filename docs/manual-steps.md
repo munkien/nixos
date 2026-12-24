@@ -63,38 +63,7 @@ day for the registry and caches), and on server-home-1
 the four names. Caddy retries by itself; its state is now preserved under
 `/persist/var/lib/caddy`, so the certificates survive reboots.
 
-## 1. Log Tailscale back in on pc-anders
-
-**Why.** `tailscale status` on pc-anders prints `Logged out`. The likely cause:
-the node used to register as ephemeral, was removed from the tailnet while
-offline, and the auth key in `secrets/common/tailscale.age` no longer works.
-Nodes are no longer ephemeral, so this should be a one-time repair.
-
-**Do — either** log in interactively (enough for this machine):
-
-```bash
-sudo tailscale up --ssh --accept-dns=true
-```
-
-and open the URL it prints. The flags are the ones `modules/nixos/tailscale.nix`
-uses.
-
-**Or** replace the auth key, which also covers reinstalls and new hosts. In the
-Tailscale admin console create a key that is **reusable** and **not ephemeral**,
-then:
-
-```bash
-agenix edit secrets/common/tailscale.age   # replace the content with the new key
-just deploy                                # rekeys, commits the secret paths, checks, pushes
-```
-
-Once the deploy has reached pc-anders, `sudo systemctl restart
-tailscaled-autoconnect.service` (or a reboot) logs it in with the new key.
-
-**Worked when.** `tailscale status` on pc-anders lists the machine and its
-peers instead of `Logged out`, and `ssh server-home-1` works over the tailnet.
-
-## 2. Turn on Gatus alerts (ntfy)
+## 1. Turn on Gatus alerts (ntfy)
 
 **Why.** Gatus on server-home-1 watches every service declared in
 `my.services` (plus ebusd and glances, which listen locally without being
@@ -130,7 +99,7 @@ for a little over three minutes produces an alert, followed by a "resolved"
 message once it is started again. Gatus alerts after three failed checks and
 resolves after two good ones.
 
-## 3. Turn on backups (restic to Jottacloud)
+## 2. Turn on backups (restic to Jottacloud)
 
 **Why.** This repository configures no backup of server-home-1 that is switched
 on. `common/services/backup.nix` defines a daily restic backup (03:30) of the service state that would hurt to
@@ -197,7 +166,7 @@ systemctl list-timers restic-backups-services.timer   # next run is scheduled
 repository, password file and rclone config already set. A backup that has
 never been restored from is a hope, not a backup — do the test restore.
 
-## 4. Protect `main`/`deploy` on GitHub and sign every promoted commit
+## 3. Protect `main`/`deploy` on GitHub and sign every promoted commit
 
 **Why.** Every host builds and activates, as root, whatever `deploy` points at,
 and comin now verifies that the commit is SSH-signed by the owner key in
@@ -258,7 +227,7 @@ key in `keys/allowed_signers`; and after the next ordinary push to `main` the
 commit for both, and on the hosts `comin status` reports the selected commit
 as `signed by munkien@gmail.com`.
 
-## 5. Turn on the pinned Zigbee network identity (requires re-pairing)
+## 4. Turn on the pinned Zigbee network identity (requires re-pairing)
 
 **Why.** The Zigbee network key is not pinned yet: on server-home-1,
 `/var/lib/zigbee2mqtt/configuration.yaml` has no `network_key`, and NixOS
@@ -304,7 +273,7 @@ changes the network key, so every Zigbee device has to be re-paired.
 **Worked when:** after a restart, Zigbee2MQTT's log shows it forming the
 network with the configured key and re-paired devices report in.
 
-## 6. Check the CI runner after the next `sudo ci-runner on` (pc-anders)
+## 5. Check the CI runner after the next `sudo ci-runner on` (pc-anders)
 
 **Why.** `modules/nixos/ci-runner.nix` changed in ways that only a real run
 exercises: the Actions runner is pinned and its checksum verified in the image
@@ -340,7 +309,7 @@ module) must be bumped when
 stops sending jobs to runners that fall too far behind. The SHA-256 is in the
 release notes; the image build fails on a mismatch.
 
-## 7. Delete two stray state directories
+## 6. Delete two stray state directories
 
 **Why.** Leftovers that nothing reads:
 
@@ -363,7 +332,7 @@ sudo rm -rf /persist/var/lib/vector
 **Worked when.** The directories are gone and Home Assistant is still running
 (`systemctl status homeassistant`).
 
-## 8. Watch the first automatic lock update, close the old bot PR
+## 7. Watch the first automatic lock update, close the old bot PR
 
 **Why.** The nightly workflow (`.github/workflows/main.yml`) opens or refreshes
 a pull request from `automation/flake-update` and dispatches Fleet checks on
@@ -390,7 +359,7 @@ gh pr close 32 --delete-branch
 **Worked when.** `gh pr list` shows at most one open "Update Nix flake inputs"
 pull request, from `automation/flake-update`.
 
-## 9. Test manual rollback on the systemd-boot menu
+## 8. Test manual rollback on the systemd-boot menu
 
 **Why.** Automatic rollback is disabled because boot counting cannot coexist
 with comin, so selecting an older generation from the systemd-boot menu is the
@@ -432,7 +401,7 @@ access — after a few deploys so more than one generation exists:
 an older entry boots it, the next unselected boot returns to the newest
 generation, and no boot or switch reports a failed `systemd-bless-boot` unit.
 
-## 10. Verify bcachefs replication on the live pools
+## 9. Verify bcachefs replication on the live pools
 
 **Why.** CI can evaluate the declared replication policy in
 `hosts/*/filesystem.nix`, but not whether the running bcachefs pool accepted it.
