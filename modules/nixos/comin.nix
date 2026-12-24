@@ -107,6 +107,13 @@
       deployment_successful_capacity = 30;
       deployment_any_capacity = 40;
     };
+    # Verify SSH-signed commits before comin evaluates or deploys them. comin
+    # checks the last commit of the selected ref against this allowed-signers
+    # file (and only that commit, so a merge must itself be signed). The file
+    # contains the owner's key and deliberately not GitHub's web-flow key or a
+    # CI key: a leaked write token can push commits, but without the owner's key
+    # comin logs "not signed", skips evaluation, and keeps the running system.
+    sshAllowedSignersPath = "${../../keys/allowed_signers}";
     remotes = [
       {
         name = "origin";
@@ -117,6 +124,11 @@
         # reaches a host. comin calls its primary branch "main" internally;
         # `name` is the git branch it tracks.
         branches.main.name = "deploy";
+        # Disable comin's implicit `testing-${hostname}` branch. It would run
+        # `switch --test` as root for any commit pushed to that ref, bypassing
+        # the main -> CI -> deploy gate (and the branch ruleset only covers
+        # `deploy`). Empty string tells comin not to look for a testing branch.
+        branches.testing.name = "";
       }
     ];
   };

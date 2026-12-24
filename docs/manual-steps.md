@@ -196,15 +196,22 @@ systemctl list-timers restic-backups-services.timer   # next run is scheduled
 repository, password file and rclone config already set. A backup that has
 never been restored from is a hope, not a backup — do the test restore.
 
-## 4. Protect the `deploy` branch on GitHub
+## 4. Protect `main`/`deploy` on GitHub and sign every promoted commit
 
-**Why.** Every host builds and activates, as root, whatever `deploy` points at.
-The intent is that only the `promote` job in `.github/workflows/checks.yml`
-moves it. That is only partly enforced: the ruleset "Protect deploy branch"
-(created 2026-12-23) blocks deleting and force-pushing `deploy`, but anyone with
-write access (or a leaked token) can still fast-forward it directly and skip
-CI. `main` has one ruleset ("Copilot review for default branch": no deletion,
-no force-push) but no required status checks.
+**Why.** Every host builds and activates, as root, whatever `deploy` points at,
+and comin now verifies that the commit is SSH-signed by the owner key in
+`keys/allowed_signers` (`modules/nixos/comin.nix`). That blocks an unsigned
+commit pushed with a leaked token, but only if the GitHub rules actually keep
+`deploy`/`main` under the owner's control:
+
+- The ruleset "Protect deploy branch" (created 2026-12-23) blocks deleting and
+  force-pushing `deploy`, but anyone with write access (or a leaked token) can
+  still fast-forward it directly and skip CI.
+- `main` has one ruleset ("Copilot review for default branch": no deletion, no
+  force-push) but no required status checks and no required signatures.
+- Nothing covers `testing-*`. comin's implicit `testing-<host>` branch is now
+  disabled in `modules/nixos/comin.nix` (`branches.testing.name = ""`), so it no
+  longer deploys such a branch; the rulesets below still keep the refs closed.
 
 **Do.** GitHub → repository → Settings → Rules → Rulesets → "Protect deploy
 branch":
@@ -216,15 +223,39 @@ branch":
   different credential and the workflow has to change with it. Until then,
   leave *Restrict updates* off, or promotion stops working.
 
-Consider, separately, a rule on `main` that requires the jobs of "Fleet checks"
-(`flake-check` and `build-servers (server-home-1)`) before a pull request can be
-merged. That makes the gate apply to the lock-update PR as well. Do **not**
-require pull requests for every change unless `just deploy`, which pushes to
-`main` directly, is changed to match.
+Consider, separately:
+
+- A rule on `main` requiring the jobs of "Fleet checks" (`flake-check` and
+  `build-servers (server-home-1)`) before a pull request can be merged. That
+  makes the gate apply to the lock-update PR as well. Do **not** require pull
+  requests for every change unless `just deploy`, which pushes to `main`
+  directly, is changed to match.
+- *Require signed commits* on `main` and `deploy` (defense in depth; comin
+  already rejects unsigned commits). If GitHub does not yet know the owner's
+  SSH key as a signing key, add `~/.ssh/id_ed25519.pub` under GitHub → Settings
+  → SSH and GPG keys → New SSH key → *Signing Key*. Do **not** add GitHub's
+  web-flow key or a bot key to `keys/allowed_signers`; the only allowed signer
+  is the owner's personal SSH key (`~/.ssh/id_ed25519`, same as
+  `users/munkien/userkey.pub`).
+- A ruleset on `testing-*` restricting creation/update to the owner even
+  though comin no longer follows those refs.
+
+**Merge lock-update PRs with a signed commit.** GitHub's auto-merge
+(`.github/workflows/automerge-flake-update.yml`) creates a merge commit with
+the bot/web-flow identity, which is unsigned from comin's point of view; after
+this change such a commit reaches `deploy` but comin logs "not signed" and does
+not deploy it until a later signed commit on `main` includes it. Either disable
+auto-merge and merge `automation/flake-update` locally with a signed merge,
+rebase or cherry-pick (`git merge --no-ff -S automation/flake-update` or
+rebase and commit), or leave auto-merge off until the workflow has a signing
+path. Never resolve this by trusting the web-flow key.
 
 **Worked when.** From a workstation, `git push origin HEAD:deploy` is rejected;
-and after the next ordinary push to `main` the `promote` job is still green and
-`git ls-remote origin main deploy` shows the same commit for both.
+`git log --show-signature -1 origin/main` shows a good SSH signature from the
+key in `keys/allowed_signers`; and after the next ordinary push to `main` the
+`promote` job is still green, `git ls-remote origin main deploy` shows the same
+commit for both, and on the hosts `comin status` reports the selected commit
+as `signed by munkien@gmail.com`.
 
 ## 5. Turn on the pinned Zigbee network identity (requires re-pairing)
 

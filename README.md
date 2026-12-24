@@ -366,7 +366,7 @@ push to main ──► CI "Fleet checks" ──► promote: fast-forward deploy 
 
 1. A push to `main` runs `.github/workflows/checks.yml`: `nix flake check` (lint hooks, `check-flake-file`, every fleet assertion, evaluation of every host) plus a real build of every host with `my.role == "server"`. The server list is derived from the flake. Desktops are only evaluated, because their closure does not fit on a hosted runner.
 2. Only when all of that passes does the `promote` job fast-forward `deploy` to that commit. It never rewinds or rewrites `deploy`.
-3. comin on each host picks the new `deploy` commit up and switches to it.
+3. comin on each host picks the new `deploy` commit up and switches to it, but only if the commit is signed by the owner's SSH key in `keys/allowed_signers` (`services.comin.sshAllowedSignersPath`). comin's implicit `testing-<hostname>` branch is disabled, so the only ref it follows is `deploy`. Only the last commit needs to be signed; a GitHub web-flow merge or unsigned bot commit is rejected.
 
 ```bash
 just deploy   # rekey, commit the rekeyed secrets, nix flake check, confirm, git push origin main
@@ -423,7 +423,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Kind | Examples |
 |---|---|
 | Fleet invariants | tmpfs root, `/persist` neededForBoot, SSH password auth off, Tailscale and comin enabled |
-| Deploy gate | comin's first remote tracks the CI-gated `deploy` branch, never `main` (`comin-tracks-gated-deploy-branch-<host>`) |
+| Deploy gate | comin's first remote tracks the CI-gated `deploy` branch, never `main` (`comin-tracks-gated-deploy-branch-<host>`); no implicit testing branch (`comin-no-testing-branch-<host>`); commit signature verification enabled (`comin-verifies-commit-signatures-<host>`) |
 | Stateless root | `users.mutableUsers = false` (see below) |
 | Rollback safety | boot counting and the leftover bless unit off; comin keeps at least 10 boot entries (`boot-menu-retains-generations-<host>`); comin's capacity equals `configurationLimit` (`boot-entry-limits-agree-<host>`); retention pools stay ordered; menu timeout is visible (`boot-loader-menu-visible-<host>`) — the manual rollback path |
 | Storage | bcachefs hosts keep autoScrub enabled and declare metadata/data replication in the generated infrastructure config (`bcachefs-replication-declared-<host>`) |

@@ -106,6 +106,46 @@
         a host tracking `main` would deploy red commits unattended.
       '')
 
+    # comin defaults to also following `testing-${hostname}` and running
+    # `switch --test` on it. That ref is not touched by the promote job and is
+    # not covered by the deploy ruleset, so any push to it would bypass the
+    # CI gate and reach the host as root. Disable it explicitly.
+    (assertTrue "comin-no-testing-branch-${hostName}" (
+        let
+          remotes = cfg.services.comin.remotes;
+          first = builtins.head remotes;
+        in
+          remotes
+          != []
+          && first.branches.testing.name == ""
+      ) ''
+        Expected the first comin remote to disable its testing branch with
+        branches.testing.name = "", found: ${
+          if cfg.services.comin.remotes == []
+          then "no remotes"
+          else "\"${(builtins.head cfg.services.comin.remotes).branches.testing.name}\""
+        }.
+        comin otherwise follows testing-${hostName} by default, which bypasses
+        the main -> CI -> deploy gate and has no branch ruleset.
+      '')
+
+    # Without a trust anchor comin evaluates and switches to any commit on its
+    # tracked ref, signed or not. A leaked GitHub token could then deploy as
+    # root without the owner's signing key. comin supports both SSH and GPG;
+    # either one configured enables verification.
+    (assertTrue "comin-verifies-commit-signatures-${hostName}" (
+        cfg.services.comin.sshAllowedSignersPath
+        != null
+        || cfg.services.comin.gpgPublicKeyPaths != []
+      ) ''
+        services.comin has no commit signature verification configured
+        (sshAllowedSignersPath is null and gpgPublicKeyPaths is empty).
+        comin would build and activate as root whatever commit is on its
+        tracked branch, including an unsigned commit pushed with a leaked
+        token. Set sshAllowedSignersPath = keys/allowed_signers in
+        modules/nixos/comin.nix.
+      '')
+
     (assertTrue "nix-unfree-${hostName}" (cfg.nixpkgs.config.allowUnfree == true) ''
       allowUnfree is expected fleet-wide.
     '')

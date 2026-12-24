@@ -1,0 +1,8 @@
+# Trusted commit-signing keys for comin (services.comin.sshAllowedSignersPath).
+#
+# Only the owner's personal SSH key, the same key that signs comin commits and
+# is authorized on the hosts (users/munkien/userkey.pub). Do NOT add GitHub's
+# web-flow key or a bot/CI key: comin would then accept commits that anyone
+# with repository write access, or a leaked token, can create without the
+# owner's key. The principal is for comin's log output; comin matches by key.
+munkien@gmail.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBHBrIzRbUZF4n3SuvZHjzuFv+8vfQrS7Yvov+hjGWJ1
