@@ -615,38 +615,61 @@
   #   - container images silently drifting while the tag moved upstream
   #
   # Assert them at evaluation time instead of discovering them by reboot.
+  #
+  # Image policy (L11): every image is pinned to an explicit version tag and a
+  # sha256 digest; auto-update is off so a moved upstream tag cannot start
+  # running unreviewed code. Shared settings come from
+  # common/services/quadlet-defaults.nix.
   # ---------------------------------------------------------------------------
   quadletInvariants = hostName: cfg: let
     containers = cfg.virtualisation.quadlet.containers or {};
+    containerNames = builtins.attrNames containers;
 
-    # `AutoUpdate=registry` requires a registry host in the image reference.
-    # Without one podman refuses to start the container at all:
-    #   Error: short name: auto updates require fully-qualified image reference
-    unqualifiedAutoUpdate =
+    # Podman resolves a short name via search registries, which makes the
+    # actual publisher ambiguous. Require registry/repository:tag@sha256:…
+    fullyQualified = image:
+      builtins.match "[^/]+\\.[^/]+/.*" image != null;
+
+    # Pin both the tag (for humans and predictable upgrade intent) and the
+    # manifest-list digest (for exact bytes).
+    pinnedWithDigest = image:
+      builtins.match ".*:[^:@/]+@sha256:[0-9a-f]{64}" image != null;
+
+    unqualifiedImages =
+      builtins.filter (
+        name: !fullyQualified containers.${name}.containerConfig.image
+      )
+      containerNames;
+
+    unpinnedImages =
+      builtins.filter (
+        name: !pinnedWithDigest containers.${name}.containerConfig.image
+      )
+      containerNames;
+
+    autoUpdated =
+      builtins.filter (
+        name: (containers.${name}.containerConfig.autoUpdate or null) != null
+      )
+      containerNames;
+
+    # Every container must go through mkContainer so restart policy, boot
+    # ordering, logging and hardening cannot silently disappear from one unit.
+    missingSharedDefaults =
       builtins.filter (
         name: let
-          c = containers.${name}.containerConfig;
+          c = containers.${name};
+          after = c.unitConfig.After or [];
+          wants = c.unitConfig.Wants or [];
+          container = c.containerConfig;
         in
-          (c.autoUpdate or null)
-          != null
-          && !(builtins.match "[^/]+\\.[^/]+/.*" c.image != null)
+          !(builtins.elem "network-online.target" after)
+          || !(builtins.elem "network-online.target" wants)
+          || (container.logDriver or null) != "journald"
+          || (container.noNewPrivileges or null) != true
+          || (c.serviceConfig.Restart or null) != "always"
       )
-      (builtins.attrNames containers);
-
-    # Floating tags are the ones that need auto-update opt-in, otherwise they
-    # drift while the local image goes stale (this is how homeassistant ended up
-    # on a 4-month-old image against newer .storage).
-    isFloating = image:
-      builtins.match ".*:(stable|latest)" image != null;
-
-    floatingWithoutAutoUpdate =
-      builtins.filter (
-        name: let
-          c = containers.${name}.containerConfig;
-        in
-          isFloating c.image && (c.autoUpdate or null) == null
-      )
-      (builtins.attrNames containers);
+      containerNames;
   in
     lib.optionals (containers != {}) [
       # The units must exist somewhere the generator will actually look. On a
@@ -664,29 +687,48 @@
           See common/services/quadlet-boot-order.nix.
         '')
 
-      (assertTrue "quadlet-auto-update-images-fully-qualified-${hostName}" (
-          unqualifiedAutoUpdate == []
+      (assertTrue "quadlet-images-fully-qualified-${hostName}" (
+          unqualifiedImages == []
         ) ''
-          Container(s) enable autoUpdate but use a short image name:
-          ${lib.concatStringsSep ", " unqualifiedAutoUpdate}
+          Container image(s) use a short name without a registry host:
+          ${lib.concatStringsSep ", " unqualifiedImages}
 
-          podman refuses to start these:
-            Error: short name: auto updates require fully-qualified image reference
-          Prefix the image with its registry host (docker.io/, ghcr.io/, ...).
-          This took authelia down when auto-update was first enabled.
+          Prefix the image with its registry host (docker.io/, ghcr.io/, ...)
+          so podman does not resolve it ambiguously through its search list.
         '')
 
-      (assertTrue "quadlet-floating-tags-opt-in-to-auto-update-${hostName}" (
-          floatingWithoutAutoUpdate == []
+      (assertTrue "quadlet-images-pinned-with-digest-${hostName}" (
+          unpinnedImages == []
         ) ''
-          Container(s) use a floating tag (:stable / :latest) but do not set
-          autoUpdate = "registry":
-          ${lib.concatStringsSep ", " floatingWithoutAutoUpdate}
+          Container image(s) are not pinned to an explicit tag + sha256 digest:
+          ${lib.concatStringsSep ", " unpinnedImages}
 
-          A floating tag with no auto-update silently drifts: the local image goes
-          stale while the tag moves upstream. That mismatch is what made
-          homeassistant crash-loop against a newer .storage schema. Either opt in
-          to auto-update, or pin a version deliberately.
+          Use repo:tag@sha256:<manifest-list-digest> so an upstream tag move
+          cannot change what runs as root on the next start. Get the digest with
+            skopeo inspect docker://<repo>:<tag> | jq -r .Digest
+          Floating tags (:stable / :latest) and auto-update are not allowed;
+          bump the pin deliberately in Nix.
+        '')
+
+      (assertTrue "quadlet-auto-update-disabled-${hostName}" (
+          autoUpdated == []
+        ) ''
+          Container(s) opt in to podman auto-update:
+          ${lib.concatStringsSep ", " autoUpdated}
+
+          Images are pinned by tag and digest; auto-update would pull past the
+          pin. Remove autoUpdate from the container and bump the image in Nix.
+        '')
+
+      (assertTrue "quadlet-shared-defaults-applied-${hostName}" (
+          missingSharedDefaults == []
+        ) ''
+          Container(s) are missing shared quadlet defaults (network-online
+          ordering, LogDriver=journald, NoNewPrivileges=true, Restart=always):
+          ${lib.concatStringsSep ", " missingSharedDefaults}
+
+          Declare them through common/services/quadlet-defaults.nix
+          `mkContainer` instead of hand-writing the container block.
         '')
     ];
 

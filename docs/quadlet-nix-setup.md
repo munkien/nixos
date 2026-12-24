@@ -30,7 +30,9 @@ These podman-level settings are *not* provided by quadlet-nix and live in
 - adding `my.containers.user` to the `podman` / `docker` groups
 - preserving `/var/lib/containers` (images/layers are state, not config)
 
-Podman auto-update *is* provided, via `virtualisation.quadlet.autoUpdate`.
+Podman auto-update is provided by `virtualisation.quadlet.autoUpdate` but is
+intentionally **off**: images are pinned by tag and digest (see "Image pinning
+policy" below), so a scheduled registry pull would defeat the pin.
 
 ## Where a container is declared
 
@@ -38,43 +40,101 @@ Each service owns its own container, in `common/services/<service>.nix`. The
 declaration surface is:
 
 ```nix
-virtualisation.quadlet.containers.<unit-name> = {
-  # podman flags (image, volumes, ports, env, ...) nest under containerConfig
-  containerConfig = {
-    image = "ghcr.io/example/thing:stable";
-    name = "thing";                       # ContainerName=
-    volumes = [ "/host/path:/container/path" ];
-    environments.TZ = "Europe/Copenhagen";
-    environmentFiles = [ config.age.secrets.foo.path ];
-    publishPorts = [ "8080:8080" ];
-    networks = [ "host" ];                # `host` == old network_mode = "host"
-    devices = [ "/dev/dri/renderD128:/dev/dri/renderD128" ];
+let
+  quadlet = import ./quadlet-defaults.nix;
+in {
+  virtualisation.quadlet.containers.<unit-name> = quadlet.mkContainer {
+    # podman flags (image, volumes, ports, env, ...) nest under containerConfig
+    containerConfig = {
+      image = "ghcr.io/example/thing:1.2.3@sha256:<64 hex>";
+      name = "thing";                     # ContainerName=
+      volumes = [ "/host/path:/container/path" ];
+      environments.TZ = "Europe/Copenhagen";
+      environmentFiles = [ config.age.secrets.foo.path ];
+      publishPorts = [ "8080:8080" ];
+      networks = [ "host" ];              # `host` == old network_mode = "host"
+      devices = [ "/dev/dri/renderD128:/dev/dri/renderD128" ];
+      healthCmd = "curl -fsS http://127.0.0.1:8080/health || exit 1";
+    };
+    # Extra systemd ordering is passed separately; network-online.target is added
+    # by mkContainer already.
+    after = [ "mosquitto.service" ];
   };
-  # systemd flags stay at the container level
-  unitConfig.After = [ "network-online.target" ];
-};
+}
 ```
 
 `containerConfig` vs container level is the one thing that bites: everything
 that becomes a `[Container]` key goes in `containerConfig`; `serviceConfig`,
 `unitConfig` and `autoStart` stay outside it.
 
-No container here sets a restart policy: quadlet-nix's default
-(`Restart=always`) applies to all of them.
-
 `podmanArgs` has no typed equivalent for a few flags — `--privileged` in
 particular is passed as `podmanArgs = [ "--privileged" ]`.
+
+## Shared container defaults
+
+`common/services/quadlet-defaults.nix` is a plain helper (not a NixOS module,
+because an `attrsOf submodule` has no wildcard hook) that every container
+declaration goes through:
+
+- `After`/`Wants = network-online.target` (the arion behaviour quadlet does not
+  add by itself), plus per-service `after` entries such as `mosquitto.service`
+- `Restart=always` and `TimeoutStartSec=900` — same values as quadlet-nix's
+  defaults, but kept in one fleet-owned place
+- `LogDriver=journald` so container logs stay in the journal instead of
+  container-local JSON files under the preserved `/var/lib/containers`
+- `NoNewPrivileges=true` as baseline container hardening
+- healthcheck defaults for any container that sets `healthCmd`:
+  `HealthInterval=30s`, `HealthTimeout=5s`, `HealthRetries=3`,
+  `HealthStartPeriod=2m`, `HealthOnFailure=kill` (an unhealthy container is
+  killed and systemd's `Restart=always` brings it back). Services with slower
+  startup override `healthStartPeriod`, `healthInterval`, etc.
+
+## Image pinning policy
+
+Every image is pinned to an explicit version tag **and** a manifest-list digest:
+
+```nix
+image = "ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:...";
+```
+
+No container uses a floating tag (`:stable`, `:latest`) or
+`autoUpdate = "registry"`. Bumping an image is a deliberate Nix change so it
+goes through CI and review, and a moved or compromised upstream tag cannot
+start running as root on the next boot. To bump:
+
+```bash
+skopeo inspect docker://ghcr.io/home-assistant/home-assistant:2026.12.3 | jq -r .Digest
+# update image = "repo:newtag@sha256:<digest>" and run nix flake check
+```
+
+The fleet assertion suite fails if any container image lacks a registry host,
+lacks a tag+digest, opts into auto-update, or was declared without `mkContainer`.
+
+## Healthchecks
+
+Containers that expose an HTTP endpoint have an explicit `healthCmd`, using a
+tool that exists in the image:
+
+| Container | Check |
+|---|---|
+| `authelia` | `wget --spider http://127.0.0.1:9091/api/health` (image script is a no-op without `X_AUTHELIA_HEALTHCHECK`) |
+| `frigate` | `curl http://127.0.0.1:5000/api/version` |
+| `homeassistant` | `curl http://127.0.0.1:8123/` (the image has no built-in HEALTHCHECK) |
+| `matterjs-server` | `/usr/local/bin/healthcheck.sh` (`/health`) |
+| `omada` | `/healthcheck.sh` (`https://127.0.0.1:8043/api/info`) |
+
+`ialarm2mqtt` exposes no HTTP health endpoint and has no healthcheck.
 
 ## The containers
 
 | Unit | File | Network | Notes |
 |------|------|---------|-------|
-| `frigate` | `common/services/frigate.nix` | `internal_net` | not privileged: `CAP_PERFMON` only, `/dev/dri/renderD128` passthrough, container-private 1 GB shm, ports published on loopback, config bind-mounted from the store |
-| `homeassistant` | `common/services/homeassistant.nix` | `host` | `--privileged`, dbus socket |
-| `authelia` | `common/services/authelia.nix` | bridged | publishes 9091; secrets as `environmentFiles` |
-| `omada` | `common/services/omada.nix` | `host` | `stopTimeout = 60` |
-| `matterjs-server` | `common/services/matterjs-server.nix` | `host` | mounts `/var/lib/matterjs` (preserved) as `/data` |
-| `ialarm2mqtt` | `common/services/ialarm2mqtt.nix` | bridged | config secret bind-mounted ro |
+| `frigate` | `common/services/frigate.nix` | `internal_net` | pinned `0.18.4`; not privileged: `CAP_PERFMON` only, `/dev/dri/renderD128` passthrough, container-private 1 GB shm, ports published on loopback, config bind-mounted from the store, no host D-Bus or host network |
+| `homeassistant` | `common/services/homeassistant.nix` | `host` | pinned `2026.12.3`; still `--privileged`, dbus socket (see security review M4) |
+| `authelia` | `common/services/authelia.nix` | bridged | pinned `4.39.28`; publishes 9091 on loopback; secrets as `environmentFiles` |
+| `omada` | `common/services/omada.nix` | `host` | pinned `6.2.14.11`; `stopTimeout = 60` |
+| `matterjs-server` | `common/services/matterjs-server.nix` | `host` | pinned `1.6.2`; mounts `/var/lib/matterjs` (preserved) as `/data` |
+| `ialarm2mqtt` | `common/services/ialarm2mqtt.nix` | bridged | pinned `v0.12.0`; config secret bind-mounted ro |
 
 `mosquitto` and `zigbee2mqtt` are **native NixOS services**, not containers, and
 are unaffected by quadlet.

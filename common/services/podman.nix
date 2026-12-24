@@ -28,19 +28,9 @@ in {
       };
     };
 
-    # Poll registry tags so `podman auto-update` has something to act on. The
-    # timer itself is declared by quadlet-nix via `virtualisation.quadlet.autoUpdate`;
-    # this only sets the per-container opt-in default.
-    virtualisation.quadlet.autoUpdate = {
-      enable = true;
-      calendar = "daily";
-    };
-
-    # quadlet-nix's generated timer sets only OnCalendar, so a run missed while
-    # the host was off is skipped rather than fired on next boot. arion's timer
-    # set Persistent = true and the behaviour is worth keeping: an unattended
-    # server is exactly the case where a boot can straddle the window.
-    systemd.timers.podman-auto-update.timerConfig.Persistent = true;
+    # Podman auto-update is intentionally off: images are pinned by version tag
+    # and digest in common/services/quadlet-defaults.nix, and updates happen by
+    # bumping those pins in Nix. A daily registry pull would defeat the pinning.
 
     # Grant the interactive user container access, if the host declares one.
     # Deliberately keyed off `my.containers.user` rather than a hardcoded name:

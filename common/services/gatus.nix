@@ -7,7 +7,7 @@
   services = config.my.services;
 
   # Three failures in a row before alerting, two successes before resolving:
-  # a container restarting for an auto-update should not page anyone.
+  # a container restarting after a failed healthcheck should not page anyone.
   alerts = lib.optional cfg.ntfy.enable {
     type = "ntfy";
     failure-threshold = 3;

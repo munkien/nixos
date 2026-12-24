@@ -4,6 +4,8 @@
   pkgs,
   ...
 }: let
+  quadlet = import ./quadlet-defaults.nix;
+
   # Settings are declared as attrsets in config.nix and rendered here. Writing
   # frigate's YAML by hand in a Nix string meant a misspelled key was invisible
   # until frigate failed at runtime; as attrsets it is a type error.
@@ -55,13 +57,18 @@ in {
     "r /var/lib/frigate/config/config.yml"
   ];
 
-  virtualisation.quadlet.containers.frigate = {
+  virtualisation.quadlet.containers.frigate = quadlet.mkContainer {
     containerConfig = {
-      image = "ghcr.io/blakeblackshear/frigate:stable";
-      # Floating tag: opt in to the podman auto-update timer so it does not
-      # silently drift (see common/services/podman.nix).
-      autoUpdate = "registry";
+      # Pinned explicit release + manifest-list digest; updates are deliberate
+      # Nix bumps (see ./quadlet-defaults.nix).
+      image = "ghcr.io/blakeblackshear/frigate:0.18.4@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b";
       name = "frigate";
+
+      # Mirror the image's own healthcheck: /api/version answers only after
+      # the web server is up, and stopping must not count as unhealthy.
+      healthCmd = "test -f /dev/shm/.frigate-is-stopping && exit 0; curl --fail --silent --show-error http://127.0.0.1:5000/api/version || exit 1";
+      healthInterval = "15s";
+      healthStartPeriod = "5m";
 
       # Not --privileged. Frigate needs the render node for VAAPI (below) and
       # CAP_PERFMON to read GPU utilisation; --privileged handed it every host
@@ -98,12 +105,6 @@ in {
       # bare name frigate could start before the network existed.
       networks = [config.virtualisation.quadlet.networks.internal_net.ref];
     };
-    # arion wired every container behind network-online.target; quadlet adds no
-    # ordering, so a container that needs DNS or a registry at start could race
-    # the network on a fast boot. Restored explicitly.
-    unitConfig = {
-      After = ["network-online.target" "mosquitto.service"];
-      Wants = ["network-online.target" "mosquitto.service"];
-    };
+    after = ["mosquitto.service"];
   };
 }

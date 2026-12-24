@@ -1,14 +1,23 @@
-_: {
+_: let
+  quadlet = import ./quadlet-defaults.nix;
+in {
   systemd.tmpfiles.rules = [
     "d /var/lib/omada/data 0755 root root -"
     "d /var/lib/omada/work 0755 root root -"
     "d /var/lib/omada/logs 0755 root root -"
   ];
 
-  virtualisation.quadlet.containers.omada = {
+  virtualisation.quadlet.containers.omada = quadlet.mkContainer {
     containerConfig = {
-      image = "docker.io/mbentley/omada-controller:6.2";
+      # Pinned to the 6.2 patch release + digest (not bumped across the 6.4
+      # major line here; that is a separate controller upgrade). See
+      # ./quadlet-defaults.nix for the pinning policy.
+      image = "docker.io/mbentley/omada-controller:6.2.14.11@sha256:cac93e48ec3bef1d73acfe104f0ea3ddb54a4bf6eebce3d9d983acf27de67ac4";
       name = "omada-controller";
+
+      # The image's healthcheck.sh queries the HTTPS management API.
+      healthCmd = "/healthcheck.sh";
+      healthStartPeriod = "5m";
 
       environments = {
         TZ = "Europe/Copenhagen";
@@ -27,13 +36,6 @@ _: {
       networks = ["host"];
       # Was arion's `stop_grace_period = "60s"`.
       stopTimeout = 60;
-    };
-    # arion wired every container behind network-online.target; quadlet adds no
-    # ordering. Restored explicitly -- omada binds host ports and starts
-    # mongodb, so it is the most sensitive to a network race at boot.
-    unitConfig = {
-      After = ["network-online.target"];
-      Wants = ["network-online.target"];
     };
   };
 

@@ -3,6 +3,8 @@
   pkgs,
   ...
 }: let
+  quadlet = import ./quadlet-defaults.nix;
+
   # ialarm-mqtt's config is an encrypted user-supplied secret and requires
   # mqtt.username/mqtt.password to be present. Rewrite a runtime copy with the
   # broker account so the existing alarm/server settings stay untouched while
@@ -28,21 +30,19 @@ in {
     mode = "0400";
   };
 
-  virtualisation.quadlet.containers.ialarm2mqtt = {
+  virtualisation.quadlet.containers.ialarm2mqtt = quadlet.mkContainer {
     containerConfig = {
-      image = "docker.io/maxill1/ialarm-mqtt:v0.12.0";
+      # Pinned explicit release + digest; updates are deliberate Nix bumps
+      # (see ./quadlet-defaults.nix).
+      image = "docker.io/maxill1/ialarm-mqtt:v0.12.0@sha256:186a2a022b47122f45ee0cf57e821f1e6ce524f14c598818eda7db59d6cb3fb3";
       name = "ialarm2mqtt";
 
       volumes = [
         "/run/ialarm2mqtt/config.yaml:/config/config.yaml:ro"
       ];
     };
-    # arion wired every container behind network-online.target; quadlet adds no
-    # ordering. Restored explicitly -- this one publishes to the MQTT broker.
-    unitConfig = {
-      After = ["network-online.target" "mosquitto.service"];
-      Wants = ["network-online.target" "mosquitto.service"];
-    };
+    # This one publishes to the MQTT broker, so order it after mosquitto too.
+    after = ["mosquitto.service"];
   };
 
   systemd.services.ialarm2mqtt.serviceConfig.ExecStartPre = "${ialarmConfig}";

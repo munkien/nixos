@@ -3,6 +3,8 @@
   pkgs,
   ...
 }: let
+  quadlet = import ./quadlet-defaults.nix;
+
   # configuration.yaml is written as text, not via lib.generators.toYAML,
   # because one line has to be a YAML tag: `themes: !include_dir_merge_named
   # themes`. A generator can only emit scalars, so it quotes that value and HA
@@ -125,19 +127,20 @@ in {
     "d /var/lib/homeassistant/themes 0755 root root -"
   ];
 
-  virtualisation.quadlet.containers.homeassistant = {
+  virtualisation.quadlet.containers.homeassistant = quadlet.mkContainer {
     containerConfig = {
-      image = "ghcr.io/home-assistant/home-assistant:stable";
+      # Pinned explicit release + manifest-list digest. This replaces the old
+      # `:stable` + auto-update combination that let a 4-month-old local image
+      # run against a newer `.storage` schema and crash-loop on startup; with
+      # the image pinned, HA and its data only move together on a deliberate
+      # Nix bump. See the pinning policy in ./quadlet-defaults.nix.
+      image = "ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae";
       name = "homeassistant";
 
-      # `:stable` is a floating tag. Without OptIn, `podman auto-update` (the
-      # timer is enabled in common/services/podman.nix) skips this container
-      # entirely, so the tag silently drifts while the local image goes stale.
-      # That is how this host ended up running a 4-month-old HA against
-      # .storage written by a newer one, which crash-looped on startup with
-      # UnsupportedStorageVersionError. OptIn makes the daily timer pull and
-      # restart when the tag moves.
-      autoUpdate = "registry";
+      # The image ships no HEALTHCHECK. The web UI root answers once the HTTP
+      # listener is up; curl is installed in the Home Assistant image.
+      healthCmd = "curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8123/ || exit 1";
+      healthStartPeriod = "5m";
 
       environments.TZ = "Europe/Copenhagen";
 
@@ -156,11 +159,6 @@ in {
       # Was arion's `privileged = true`; podman flag, no quadlet option.
       podmanArgs = ["--privileged"];
     };
-    # arion wired every container behind network-online.target; quadlet adds no
-    # ordering. Restored explicitly.
-    unitConfig = {
-      After = ["network-online.target" "mosquitto.service"];
-      Wants = ["network-online.target" "mosquitto.service"];
-    };
+    after = ["mosquitto.service"];
   };
 }

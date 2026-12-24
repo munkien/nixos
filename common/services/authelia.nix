@@ -3,6 +3,8 @@
   pkgs,
   ...
 }: let
+  quadlet = import ./quadlet-defaults.nix;
+
   autheliaConfig = pkgs.writeText "authelia-config.yml" ''
     theme: dark
     default_2fa_method: totp
@@ -82,17 +84,20 @@ in {
     mode = "0400";
   };
 
-  virtualisation.quadlet.containers.authelia = {
+  virtualisation.quadlet.containers.authelia = quadlet.mkContainer {
     containerConfig = {
-      # Fully qualified on purpose: `autoUpdate = "registry"` makes podman refuse
-      # to start a container whose image uses a short name --
-      #   Error: short name: auto updates require fully-qualified image reference
-      # -- and `authelia/authelia:latest` has no registry host. Docker Hub.
-      image = "docker.io/authelia/authelia:latest";
-      # Floating tag: opt in to the podman auto-update timer so it does not
-      # silently drift (see common/services/podman.nix).
-      autoUpdate = "registry";
+      # Pinned explicit release + manifest-list digest (Docker Hub). Authelia
+      # :latest could cross a major version on an unattended pull; see the
+      # pinning policy in ./quadlet-defaults.nix.
+      image = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
       name = "authelia";
+
+      # Probe /api/health directly instead of calling the image's
+      # healthcheck.sh: that script exits 0 immediately unless
+      # X_AUTHELIA_HEALTHCHECK is set, and the shipped image does not set it.
+      # wget is the tool the script itself uses and is present in the image.
+      healthCmd = "wget --quiet --no-check-certificate --tries=1 --spider http://127.0.0.1:9091/api/health || exit 1";
+      healthStartPeriod = "1m";
 
       volumes = [
         "/var/lib/authelia:/config"
@@ -109,13 +114,6 @@ in {
       publishPorts = [
         "127.0.0.1:9091:9091"
       ];
-    };
-    # arion wired every container behind network-online.target; quadlet adds no
-    # ordering. Restored explicitly: authelia reaches ACME and the session
-    # backend over the network at start.
-    unitConfig = {
-      After = ["network-online.target"];
-      Wants = ["network-online.target"];
     };
   };
 }

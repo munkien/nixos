@@ -434,7 +434,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Monitoring coverage | every exposed service/vhost and native extra has a Gatus endpoint; ntfy secret declared only when enabled |
 | fail2ban | Caddy jail uses a file backend and Caddy's log path; sshd jail enabled |
 | Role consistency | `my.role = "desktop"` implies `my.desktop.enable` |
-| Quadlet wiring | generator can find the units on a tmpfs root; auto-updated images are fully qualified; floating tags opt in to auto-update |
+| Quadlet wiring | generator can find the units on a tmpfs root; images are fully qualified and pinned to tag+digest; auto-update off; shared defaults applied |
 | Removed options | `my.server.enable` / `my.user.media.enable` cannot silently return |
 | User options | every Home Manager user on every host carries `my.user`; a desktop host has at least one such user (`fleet-assertions-user-options`) |
 
