@@ -7,8 +7,14 @@
 # owner's key. The principal is for comin's log output; comin matches by key.
 munkien@gmail.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBHBrIzRbUZF4n3SuvZHjzuFv+8vfQrS7Yvov+hjGWJ1
 
-# No-passphrase SSH key used by automated AI commits in this repo (it is a
-# repo-scoped deploy key with write access; see docs/manual-steps.md). Kept
-# separate from the owner's key so it can be rotated or revoked without
-# touching interactive access. Not a GitHub web-flow or shared CI key.
+# No-passphrase SSH keys used by automated AI commits in this repo. Kept
+# separate from the owner's key so they can be rotated or revoked without
+# touching interactive access. Not GitHub's web-flow key or a shared CI key.
+#
+# ai-agents@munkien is the repo-scoped deploy key used for git push; it signed
+# the commits before the dedicated signing key below existed and stays here as
+# a transition signer.
 ai-agents@munkien ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJlEvnQ0TjTfTYxaDvWYCdttIxJPfYN4T3iEkhL3TLt
+# ai-signing@munkien signs commits only; it is registered as a GitHub Signing
+# Key (not a deploy key), so push access stays scoped to this repository.
+ai-signing@munkien ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIUOe0NW7iRh8HcjETlpYUcQa12lhO46lfZ8zxTIrv2
