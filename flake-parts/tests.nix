@@ -58,6 +58,14 @@
       Expected a preservation.preserveAt."/persist" rule set, found none.
     '')
 
+    (assertTrue "persist-root-owned-${hostName}" (
+        builtins.any (r: lib.hasPrefix "d /persist 0755 root root" r) cfg.systemd.tmpfiles.rules
+      ) ''
+        /persist must be declared root:root 0755 in systemd.tmpfiles.rules.
+        An unprivileged owner can rename top-level preserved state that root
+        services later trust.
+      '')
+
     (assertTrue "preserve-dirs-nonempty-${hostName}" (cfg.preservation.preserveAt."/persist".directories != []) ''
       /persist has no preserved directories. On tmpfs root this means, for
       example, /var/lib/nixos (uid/gid maps) and the journal are lost each boot.

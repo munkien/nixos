@@ -430,14 +430,21 @@ metadata and data on each pool.
 
 **Do.**
 
-1. Add an A record for `glances` on `munkie.dk` pointing at the same address
+1. On `server-home-1`, after the next deploy, run once (tmpfiles also applies
+   it at boot; `pc-anders` is already fixed):
+
+   ```bash
+   sudo chown root:root /persist && sudo chmod 0755 /persist
+   ```
+
+2. Add an A record for `glances` on `munkie.dk` pointing at the same address
    as the other service names (`100.81.27.11` for Tailscale, or
    `192.168.88.186` for LAN only), with Proxy status **DNS only**. Glances is
    now loopback-only behind Caddy and Authelia.
-2. In GitHub organisation settings, confirm the runner group `lokal` has
+3. In GitHub organisation settings, confirm the runner group `lokal` has
    **Repository access: Selected repositories** and **Allow public repositories:
    off**. The mint unit now refuses to register if either is not true.
-3. After the next deploy, check that normal SSH still works over Tailscale
+4. After the next deploy, check that normal SSH still works over Tailscale
    (Tailscale SSH is disabled; `sshd` handles it) and that the CI slot
    directories are owned by `ci-runner-mint` with group `ci-runner`:
 
@@ -445,7 +452,7 @@ metadata and data on each pool.
    stat -c '%U:%G %a %n' /run/ci-runner/1
    ```
 
-4. On the next CI image rebuild, confirm the new base image passed the Ubuntu
+5. On the next CI image rebuild, confirm the new base image passed the Ubuntu
    `SHA256SUMS.gpg` check and that Chrome installed from Google's apt repo
    (the build log shows no `curl ... chrome.deb`).
 

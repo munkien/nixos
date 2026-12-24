@@ -10,6 +10,14 @@
 
   fileSystems."/persist".neededForBoot = lib.mkDefault (lib.mkIf config.preservation.enable true);
 
+  systemd.tmpfiles.rules = [
+    # /persist is a bind of a directory on the bcachefs pool, so its mode
+    # comes from the underlying directory rather than the mount. Keep it
+    # root-owned: an unprivileged owner here can rename top-level preserved
+    # state (etc/ssh, var/lib/comin, ...) that root services later trust.
+    "d /persist 0755 root root -"
+  ];
+
   preservation = {
     enable = lib.mkDefault true;
     preserveAt."/persist" = {
