@@ -353,3 +353,73 @@ gh pr close 32 --delete-branch
 
 **Worked when.** `gh pr list` shows at most one open "Update Nix flake inputs"
 pull request, from `automation/flake-update`.
+
+## 9. Test manual rollback on the systemd-boot menu
+
+**Why.** Automatic rollback is disabled because boot counting cannot coexist
+with comin, so selecting an older generation from the systemd-boot menu is the
+only fallback. VM boot tests are blocked by the hardcoded disk UUIDs in
+`hosts/*/filesystem.nix`, and evaluation assertions only prove the menu limits
+and timeout are configured. The actual selection path needs one real boot to
+verify.
+
+**Do.** On each host (`pc-anders` and `server-home-1`), at the machine's
+keyboard and monitor — `server-home-1` is headless and has no remote boot-menu
+access — after a few deploys so more than one generation exists:
+
+1. Before rebooting, check that the menu has entries and a usable timeout:
+
+   ```bash
+   sudo ls /boot/loader/entries | wc -l        # should be > 1, up to 30
+   sudo bootctl list                           # lists the retained generations
+   sudo cat /boot/loader/loader.conf           # timeout 5
+   readlink /run/current-system                # currently booted generation
+   ```
+
+2. Reboot, and at the systemd-boot menu use the arrow keys to pick the
+   generation immediately before the default one, then press Enter.
+3. After login, confirm the chosen generation actually booted:
+
+   ```bash
+   readlink /run/current-system
+   nixos-rebuild list-generations              # marks the booted generation
+   ```
+
+   The `/run/current-system` path must be different from the one recorded in
+   step 1 (or match the older entry listed by `bootctl list`), and
+   `systemctl status systemd-bless-boot` must not be failed.
+4. Reboot again without touching the menu to return to the default (newest)
+   generation, then confirm `readlink /run/current-system` is back to the
+   newest path from step 1 and the host is healthy.
+
+**Worked when.** The menu lists the retained generations (up to 30), selecting
+an older entry boots it, the next unselected boot returns to the newest
+generation, and no boot or switch reports a failed `systemd-bless-boot` unit.
+
+## 10. Verify bcachefs replication on the live pools
+
+**Why.** CI can evaluate the declared replication policy in
+`hosts/*/filesystem.nix`, but not whether the running bcachefs pool accepted it.
+The server's activation script and pc-anders' delayed service apply the options
+after boot; a typo or a target label with no matching device is otherwise
+silent because the commands are wrapped in `|| true`.
+
+**Do.** After the next deploy has applied the options on each host (on
+`pc-anders`, wait for `bcachefs-infrastructure.timer` / the 120s post-boot
+delay):
+
+```bash
+systemctl status bcachefs-infrastructure.service
+sudo bcachefs fs usage -f replicas /mnt/bcachefs
+```
+
+Check that metadata/data replication matches the host's declared policy:
+`pc-anders` metadata 2 on SSD, data 2 for `/home`, `/persist` and `/nix`, data
+1 for `/scratch` and `/var/log`; `server-home-1` metadata 2, data 2 for
+`/persist` and `/nix`, data 1 for `/media`. New writes and background reconcile
+spread existing extents over time, so run the command after some normal use
+rather than expecting every historical extent to change instantly.
+
+**Worked when.** The infrastructure unit is clean (no failed status) and
+`bcachefs fs usage -f replicas` shows the expected replica counts for both
+metadata and data on each pool.

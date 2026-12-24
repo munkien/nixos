@@ -132,6 +132,46 @@
   ];
 
   # ---------------------------------------------------------------------------
+  # Storage: bcachefs pools must keep scrub and deliberate replication.
+  # ---------------------------------------------------------------------------
+  storageInvariants = hostName: cfg: let
+    usesBcachefs = lib.any (fs: fs.fsType == "bcachefs") (builtins.attrValues cfg.fileSystems);
+
+    # The two hosts configure bcachefs differently — pc-anders through its
+    # delayed systemd service, server-home-1 through its activation script — so
+    # inspect whichever declaration this host actually generates. That is the
+    # nearest evaluation-level proof that the replication policy reaches the
+    # host; a runtime check still needs `bcachefs fs usage` on the machine.
+    bcachefsConfig =
+      (cfg.systemd.services.bcachefs-infrastructure.script or "")
+      + (cfg.system.activationScripts.bcachefs-infrastructure.text or "");
+  in [
+    (assertTrue "bcachefs-scrub-enabled-${hostName}" (
+        !usesBcachefs
+        || (cfg.services.bcachefs.autoScrub.enable
+          && cfg.services.bcachefs.autoScrub.fileSystems != [])
+      ) ''
+        A bcachefs filesystem is mounted but services.bcachefs.autoScrub is not
+        enabled for it (fileSystems/interval alone do nothing). Without scrub,
+        checksum errors sit unnoticed until a read fails. See
+        hosts/*/filesystem.nix.
+      '')
+
+    (assertTrue "bcachefs-replication-declared-${hostName}" (
+        !usesBcachefs
+        || (lib.hasInfix "--metadata_replicas=2" bcachefsConfig
+          && lib.hasInfix "--data_replicas=2" bcachefsConfig
+          && lib.hasInfix "--data_replicas=1" bcachefsConfig)
+      ) ''
+        bcachefs is mounted but the generated infrastructure config does not
+        declare the replication policy (metadata replicas 2, data replicas 2
+        for durable subvolumes, 1 for disposable ones). Without it new data
+        falls back to the default single replica and one disk failure can lose
+        the pool. See hosts/*/filesystem.nix.
+      '')
+  ];
+
+  # ---------------------------------------------------------------------------
   # Desktop relationship: graphical hosts get a display manager, headless do not.
   # ---------------------------------------------------------------------------
   desktopInvariants = hostName: cfg: [
@@ -201,6 +241,8 @@
   # ---------------------------------------------------------------------------
   rollbackInvariants = hostName: cfg: let
     bootEntryCapacity = cfg.services.comin.retention.deployment_boot_entry_capacity;
+    successfulCapacity = cfg.services.comin.retention.deployment_successful_capacity;
+    anyCapacity = cfg.services.comin.retention.deployment_any_capacity;
     configurationLimit = cfg.boot.loader.systemd-boot.configurationLimit;
   in [
     # comin's capacity, not configurationLimit, is the binding limit: comin
@@ -238,6 +280,41 @@
       older generation from the systemd-boot menu. Fix the entry-set ownership
       conflict in modules/nixos/boot.nix before re-enabling it.
     '')
+
+    # Even with counting off, nixpkgs still emits systemd-bless-boot.service,
+    # which then fails against a comin-pruned entry and breaks switch with exit
+    # 4. The module masks it; keep that from being removed accidentally.
+    (assertTrue "bless-unit-disabled-${hostName}" (!cfg.systemd.services.systemd-bless-boot.enable) ''
+      systemd-bless-boot.service is enabled. With boot counting off it has
+      nothing to bless, and on a comin-pruned boot set it fails and makes
+      switch-to-configuration exit 4. See modules/nixos/boot.nix.
+    '')
+
+    # The menu is only a rollback path if the user has time to select an older
+    # entry before the default boots.
+    (assertTrue "boot-loader-menu-visible-${hostName}" (
+        cfg.boot.loader.timeout != null && cfg.boot.loader.timeout >= 3
+      ) ''
+        boot.loader.timeout is ${
+          if cfg.boot.loader.timeout == null
+          then "null"
+          else toString cfg.boot.loader.timeout
+        }; the systemd-boot menu is the manual rollback path and needs at least a
+        3-second pause to select an older generation. Declared in
+        modules/nixos/boot.nix.
+      '')
+
+    # successful/any are separate comin retention pools; if they are smaller
+    # than the boot entry capacity or inverted relative to each other, comin
+    # prunes history the rollback window assumes is still present.
+    (assertTrue "comin-retention-consistent-${hostName}" (
+        successfulCapacity >= bootEntryCapacity && anyCapacity >= successfulCapacity
+      ) ''
+        services.comin.retention capacities disagree: boot entries ${toString bootEntryCapacity},
+        successful ${toString successfulCapacity}, any ${toString anyCapacity}.
+        Keep successful >= boot entries and any >= successful so deployment
+        history is not pruned below the rollback window.
+      '')
   ];
 
   # ---------------------------------------------------------------------------
@@ -431,6 +508,7 @@
     fleetInvariants hostName cfg
     ++ portabilityInvariants hostName cfg
     ++ rollbackInvariants hostName cfg
+    ++ storageInvariants hostName cfg
     ++ removedOptionsInvariants hostName cfg
     ++ quadletInvariants hostName cfg
     ++ serverInvariants hostName cfg
@@ -491,6 +569,7 @@
         fleet = fleetInvariants;
         portability = portabilityInvariants;
         rollback = rollbackInvariants;
+        storage = storageInvariants;
         removedOptions = removedOptionsInvariants;
         quadlet = quadletInvariants;
         server = serverInvariants;

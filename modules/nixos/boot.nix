@@ -13,6 +13,11 @@
         configurationLimit = 30;
       };
 
+      # The systemd-boot menu is the manual rollback path, so the pause has to
+      # be long enough to pick an older generation and must not depend on a
+      # nixpkgs default that can change. Asserted in flake-parts/tests.nix.
+      timeout = lib.mkDefault 5;
+
       efi.canTouchEfiVariables = lib.mkDefault pkgs.stdenv.hostPlatform.isx86_64;
       generic-extlinux-compatible.enable = lib.mkDefault (!pkgs.stdenv.hostPlatform.isx86_64);
     };

@@ -98,6 +98,10 @@
     # back the boot menu reaches. The default is 3, i.e. three pushes and the
     # last known-good generation is gone. Kept equal to configurationLimit
     # (asserted in flake-parts/tests.nix).
+    #
+    # successful/any are deployment history, not boot entries: keep enough to
+    # cover the boot entries and let any >= successful so failed deployments do
+    # not displace successful ones (asserted alongside the boot limits).
     retention = {
       deployment_boot_entry_capacity = 30;
       deployment_successful_capacity = 30;

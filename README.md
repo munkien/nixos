@@ -202,10 +202,12 @@ that menu, and the smaller value wins: systemd-boot's installer
 comin, which prunes to
 `services.comin.retention.deployment_boot_entry_capacity` on every deploy
 (`modules/nixos/comin.nix`). Both are set to 30 — comin's default of 3 would
-otherwise make the `configurationLimit` meaningless. `loader.conf` sets a boot
-timeout, so any retained generation can be selected at boot. The test suite
-asserts that boot counting stays off, that comin's capacity is at least 10, and
-that the two limits are equal.
+otherwise make the `configurationLimit` meaningless. `boot.loader.timeout` is
+declared as 5 seconds so any retained generation can be selected at boot. The
+test suite asserts that boot counting and the leftover bless unit stay off,
+that comin's capacity is at least 10, that the two limits are equal, that the
+retention pools stay ordered, and that the menu timeout is long enough to pick
+a generation.
 
 `systemd-boot` is x86_64-only here; the ARM path uses
 `generic-extlinux-compatible` and has no automatic fallback.
@@ -248,7 +250,7 @@ Physical block devices in a multi-drive bcachefs pool are registered asynchronou
 - To prevent boot failures, we run the configuration as a **delayed systemd service** with a `OnBootSec = 120` timer. This guarantees all disk hardware is fully active and the pool is stabilized before applying storage-tier options.
 
 ### Server-Home-1 (Single-Pool Server)
-On `server-home-1`, the storage topology is simpler. The system runs global optimizations (lz4 compression, zstd background compression, and safe error fixing) synchronously during the system boot cycle via NixOS `activationScripts`, as there is no multi-device tiering dependency.
+On `server-home-1`, the storage topology is simpler. The system runs global options (lz4 compression, zstd background compression, safe error fixing, and `--metadata_replicas=2`) and the per-subvolume replication/routing policies synchronously during the system boot cycle via NixOS `activationScripts`. Metadata is double-replicated across the pool without a `metadata_target`: the server has only one SSD, so pinning the target there while asking for two replicas would leave the second replica without an eligible device. `/persist` and `/nix` keep two data replicas, `/media` is deliberately single-copy on HDD, and `/persist` is foregrounded to the SSD with cold data moved to the HDD in the background.
 
 ---
 
@@ -423,7 +425,8 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Fleet invariants | tmpfs root, `/persist` neededForBoot, SSH password auth off, Tailscale and comin enabled |
 | Deploy gate | comin's first remote tracks the CI-gated `deploy` branch, never `main` (`comin-tracks-gated-deploy-branch-<host>`) |
 | Stateless root | `users.mutableUsers = false` (see below) |
-| Rollback safety | boot counting off; comin keeps at least 10 boot entries (`boot-menu-retains-generations-<host>`); comin's capacity equals `configurationLimit` (`boot-entry-limits-agree-<host>`) — the manual rollback path |
+| Rollback safety | boot counting and the leftover bless unit off; comin keeps at least 10 boot entries (`boot-menu-retains-generations-<host>`); comin's capacity equals `configurationLimit` (`boot-entry-limits-agree-<host>`); retention pools stay ordered; menu timeout is visible (`boot-loader-menu-visible-<host>`) — the manual rollback path |
+| Storage | bcachefs hosts keep autoScrub enabled and declare metadata/data replication in the generated infrastructure config (`bcachefs-replication-declared-<host>`) |
 | Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
 | Graphical exclusion | a non-desktop host must not acquire a display manager |
 | Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker |

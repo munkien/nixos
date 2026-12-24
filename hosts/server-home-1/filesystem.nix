@@ -110,8 +110,13 @@ in {
       $TOOL set-file-option --data_replicas=2 --promote_target=ssd --foreground_target=ssd --background_target=ssd $POOL/nix || true
       $TOOL set-file-option --data_replicas=1 --promote_target=hdd --foreground_target=hdd --background_target=hdd $POOL/media || true
 
-      # Sæt globale indstillinger for filsystemet
+      # Sæt globale indstillinger for filsystemet.
+      # Metadata is double-replicated like on pc-anders, so one failed disk does
+      # not take the journal/btree with it. No --metadata_target here: the
+      # server has only one SSD, and pinning the target to it while asking for
+      # two replicas would leave the second replica without an eligible device.
       $TOOL set-fs-option \
+        --metadata_replicas=2 \
         --errors=fix_safe \
         --compression=lz4 \
         --background_compression=zstd \
