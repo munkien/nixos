@@ -22,6 +22,9 @@ _: {
         # client could simply carry on over QUIC.
         banaction = "iptables-allports";
         filter = "caddy-custom";
+        # NixOS sets [DEFAULT] backend = systemd for journald jails. Left to
+        # inherit it, this jail ignores logpath and never matches Caddy's files.
+        backend = "auto";
         logpath = "/var/log/caddy/*.log";
         maxretry = 5;
         findtime = 600;

@@ -97,7 +97,8 @@ peers instead of `Logged out`, and `ssh server-home-1` works over the tailnet.
 ## 2. Turn on Gatus alerts (ntfy)
 
 **Why.** Gatus on server-home-1 watches every service declared in
-`my.services`, but tells nobody when one fails. Alerting is written and
+`my.services` (plus ebusd and glances, which listen locally without being
+declared there), but tells nobody when one fails. Alerting is written and
 switched off (`my.gatus.ntfy.enable`, `common/services/gatus.nix`) because it
 needs a secret that does not exist yet. The topic name is the only thing
 protecting an ntfy.sh topic, so it is the secret.
@@ -136,7 +137,7 @@ on. `common/services/backup.nix` defines a daily restic backup (03:30) of the se
 lose — Home Assistant, Authelia, Zigbee2MQTT, Omada, Mosquitto, matterjs, plus
 consistent SQLite snapshots — to `rclone:jottacloud:restic/server-home-1`. It is
 switched off (`my.backup.enable`) until its two secrets exist. Frigate
-recordings are deliberately not included.
+recordings and its local database/cache are deliberately not included.
 
 **Do.** The repository password:
 
@@ -345,7 +346,9 @@ release notes; the image build fails on a mismatch.
 
 - server-home-1: `/persist/var/lib/homeasisstant` (a typo) next to the real
   `/persist/var/lib/homeassistant`.
-- pc-anders: `/persist/var/lib/vector`, unused now that Vector is removed.
+- both hosts: `/persist/var/lib/vector`, unused now that Vector is removed.
+  The old Vector module was fleet-wide and briefly preserved this directory on
+  every host, so check pc-anders and server-home-1 before deleting.
 
 **Do.** Look first, then delete:
 
@@ -353,7 +356,7 @@ release notes; the image build fails on a mismatch.
 sudo ls -la /persist/var/lib/homeasisstant     # server-home-1
 sudo rm -rf /persist/var/lib/homeasisstant
 
-sudo ls -la /persist/var/lib/vector            # pc-anders
+sudo ls -la /persist/var/lib/vector            # pc-anders and server-home-1
 sudo rm -rf /persist/var/lib/vector
 ```
 

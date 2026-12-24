@@ -26,7 +26,8 @@
 
   # One TCP check per declared service. Derived from my.services (ADR 0002,
   # decision 4) instead of a hand-written list, which is how this file came to
-  # watch two services out of ten.
+  # watch two services out of ten. Gatus does not check itself: if it is down
+  # nothing is left running to alert, so a check of its own port adds nothing.
   localEndpoints =
     lib.mapAttrsToList (name: s: {
       inherit name alerts;
@@ -56,15 +57,31 @@
     })
     (lib.filterAttrs (_: s: s.hostname != null) services);
 
-  # Services that open no port in my.services but still listen locally.
-  extraEndpoints = lib.optional config.services.ebusd.enable {
-    name = "ebusd";
-    inherit alerts;
-    group = "Local";
-    url = "tcp://127.0.0.1:${toString config.services.ebusd.port}";
-    interval = "1m";
-    conditions = ["[CONNECTED] == true"];
-  };
+  # Native services that listen locally but are not declared in my.services:
+  # ebusd opens its command port on loopback, and glances owns its port via
+  # openFirewall instead of my.services. Both ports come from their NixOS
+  # options, not from a guessed literal.
+  #
+  # matterjs-server is not listed: it runs on host networking, its listening
+  # ports are not verified in this repo, and docs/TODO.md deliberately leaves
+  # its exposure undecided.
+  extraEndpoints =
+    lib.optional config.services.ebusd.enable {
+      name = "ebusd";
+      inherit alerts;
+      group = "Local";
+      url = "tcp://127.0.0.1:${toString config.services.ebusd.port}";
+      interval = "1m";
+      conditions = ["[CONNECTED] == true"];
+    }
+    ++ lib.optional (config.services.glances.enable or false) {
+      name = "glances";
+      inherit alerts;
+      group = "Local";
+      url = "tcp://127.0.0.1:${toString config.services.glances.port}";
+      interval = "1m";
+      conditions = ["[CONNECTED] == true"];
+    };
 
   vhosts = lib.filter (h: h != null) (lib.mapAttrsToList (_: s: s.hostname) services);
 in {

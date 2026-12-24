@@ -422,6 +422,188 @@
   ];
 
   # ---------------------------------------------------------------------------
+  # Backup coverage.
+  #
+  # `my.backup.paths` is declared even while the backup is disabled, so the
+  # list can be reviewed and checked before the owner creates the secrets.
+  # Preserved directories live under /persist; anything backed up must be one
+  # of them (otherwise restic would silently back up a missing tmpfs path) or
+  # the short-lived SQLite staging directory.
+  # ---------------------------------------------------------------------------
+  backupInvariants = hostName: cfg: let
+    backupPaths = cfg.my.backup.paths;
+    preserved =
+      map (
+        d:
+          if builtins.isAttrs d
+          then d.directory
+          else d
+      )
+      cfg.preservation.preserveAt."/persist".directories;
+    preservedBackupPaths = map (d: "/persist${d}") preserved;
+    sqliteStaging = "/persist/var/backup/sqlite";
+    unknownPaths =
+      builtins.filter (p: !(builtins.elem p preservedBackupPaths) && p != sqliteStaging)
+      backupPaths;
+  in
+    lib.optionals (cfg.my ? backup) [
+      (assertTrue "backup-paths-are-preserved-or-staged-${hostName}" (unknownPaths == []) ''
+        my.backup.paths contains path(s) that are neither a preserved directory
+        under /persist nor the SQLite staging directory: ${lib.concatStringsSep ", " unknownPaths}.
+        On a tmpfs root a path outside preservation disappears on reboot, so the
+        backup would silently contain an empty or missing path.
+      '')
+
+      (assertTrue "backup-includes-sqlite-staging-${hostName}" (
+          builtins.elem sqliteStaging backupPaths
+        ) ''
+          my.backup.paths does not include the SQLite staging directory
+          ${sqliteStaging}. The live database files are excluded and replaced
+          by snapshots written there; without it the databases are not backed
+          up at all.
+        '')
+    ];
+
+  # ---------------------------------------------------------------------------
+  # Monitoring coverage.
+  #
+  # Gatus derives endpoints from my.services (ADR-0002 decision 4), plus a few
+  # native services that are not declared there. These assertions guard the
+  # derived result rather than restating it: every exposed service and vhost
+  # must actually appear, with deliberate exceptions named explicitly.
+  # ---------------------------------------------------------------------------
+  monitoringInvariants = hostName: cfg:
+    lib.optionals (cfg.my ? gatus && (cfg.services.gatus.enable or false)) (let
+      endpoints = cfg.services.gatus.settings.endpoints or [];
+      localUrls = map (e: e.url) (builtins.filter (e: (e.group or "") == "Local") endpoints);
+      vhostUrls = map (e: e.url) (builtins.filter (e: (e.group or "") == "Via Caddy") endpoints);
+
+      localPort = s:
+        if s.proxyPort != null
+        then s.proxyPort
+        else if s.ports != []
+        then builtins.head s.ports
+        else null;
+
+      # Documented exceptions to local TCP coverage:
+      #   gatus -- the monitor cannot report on itself; if it is down nothing
+      #            is running to send an alert. A self TCP check adds nothing.
+      # matterjs-server is not in my.services: it runs on host networking with
+      # ports not verified in this repo (docs/TODO.md), so there is nothing
+      # verified to check. Add it together with declaring its exposure.
+      monitoredExceptions = ["gatus"];
+
+      expectedLocal = name: let
+        s = cfg.my.services.${name};
+        port = localPort s;
+      in
+        if port == null
+        then null
+        else "tcp://127.0.0.1:${toString port}";
+
+      uncoveredServices =
+        builtins.filter (
+          name: let
+            url = expectedLocal name;
+          in
+            !(builtins.elem name monitoredExceptions)
+            && (url == null || !(builtins.elem url localUrls))
+        )
+        (builtins.attrNames cfg.my.services);
+
+      expectedVhosts = builtins.filter (h: h != null) (lib.mapAttrsToList (_: s: s.hostname) cfg.my.services);
+      uncoveredVhosts = builtins.filter (h: !(builtins.elem "https://${h}" vhostUrls)) expectedVhosts;
+
+      requiredExtras =
+        lib.optional (cfg.services.ebusd.enable or false) "tcp://127.0.0.1:${toString cfg.services.ebusd.port}"
+        ++ lib.optional (cfg.services.glances.enable or false) "tcp://127.0.0.1:${toString cfg.services.glances.port}";
+      missingExtras = builtins.filter (u: !(builtins.elem u localUrls)) requiredExtras;
+    in [
+      (assertTrue "gatus-monitors-exposed-services-${hostName}" (uncoveredServices == []) ''
+        my.services service(s) with no local Gatus endpoint:
+        ${lib.concatStringsSep ", " uncoveredServices}.
+        Every exposed service needs a TCP check (proxyPort or first port), or a
+        documented entry in monitoredExceptions in flake-parts/tests.nix.
+      '')
+
+      (assertTrue "gatus-monitors-vhosts-${hostName}" (uncoveredVhosts == []) ''
+        my.services hostname(s) with no Gatus HTTPS check:
+        ${lib.concatStringsSep ", " uncoveredVhosts}.
+        A local TCP check stays green when Caddy or its certificate is broken,
+        which is why every vhost also needs the https:// endpoint.
+      '')
+
+      (assertTrue "gatus-monitors-native-extras-${hostName}" (missingExtras == []) ''
+        Native service(s) enabled without a Gatus endpoint:
+        ${lib.concatStringsSep ", " missingExtras}.
+        These are not declared in my.services, so their endpoints must be added
+        explicitly in common/services/gatus.nix.
+      '')
+
+      (assertTrue "gatus-ntfy-wiring-${hostName}" (
+          if cfg.my.gatus.ntfy.enable
+          then
+            (cfg.services.gatus.environmentFile or null)
+            != null
+            && builtins.all (e: (e.alerts or []) != []) endpoints
+          else !(builtins.hasAttr "gatus-env" cfg.age.secrets)
+        ) ''
+          Gatus ntfy alerting must attach an alert to every endpoint when
+          enabled, and must not declare the gatus-env secret while disabled
+          (the secret file does not exist yet; declaring it would break
+          evaluation).
+        '')
+    ]);
+
+  # ---------------------------------------------------------------------------
+  # fail2ban: the Caddy jail must read Caddy's access log files.
+  #
+  # NixOS sets [DEFAULT] backend = systemd for journald-based jails. A file
+  # jail that inherits it silently ignores logpath and never sees a line, which
+  # is how the Caddy jail would be inert without an explicit file backend.
+  # ---------------------------------------------------------------------------
+  fail2banInvariants = hostName: cfg:
+    lib.optionals (cfg.services.fail2ban.enable or false) (let
+      jails = cfg.services.fail2ban.jails;
+      caddyJail = jails.caddy or null;
+      caddySettings =
+        if caddyJail != null && builtins.isAttrs caddyJail
+        then caddyJail.settings
+        else {};
+      caddyBackend = caddySettings.backend or "inherit-systemd";
+      expectedLogpath = "${cfg.services.caddy.logDir or "/var/log/caddy"}/*.log";
+    in [
+      (assertTrue "fail2ban-caddy-jail-enabled-${hostName}" (
+          caddyJail != null && builtins.isAttrs caddyJail && (caddyJail.enabled or false)
+        ) ''
+          The Caddy fail2ban jail is missing or disabled.
+        '')
+
+      (assertTrue "fail2ban-caddy-reads-log-files-${hostName}" (
+          caddyJail
+          != null
+          && caddyBackend != "inherit-systemd"
+          && caddyBackend != "systemd"
+          && (caddySettings.logpath or null) == expectedLogpath
+        ) ''
+          The Caddy fail2ban jail must use a file backend (e.g. "auto" or
+          "polling") and logpath ${expectedLogpath}. Found backend
+          "${caddyBackend}" and logpath ${
+            if (caddySettings.logpath or null) == null
+            then "null"
+            else caddySettings.logpath
+          }. [DEFAULT] inherits backend = systemd from NixOS, which ignores
+          logpath and leaves the jail watching no Caddy requests.
+        '')
+
+      (assertTrue "fail2ban-sshd-jail-enabled-${hostName}" (
+          jails.sshd.enabled or false
+        ) ''
+          The sshd fail2ban jail is missing or disabled.
+        '')
+    ]);
+
+  # ---------------------------------------------------------------------------
   # quadlet wiring.
   #
   # Every failure these guard against actually happened on server-home-1 in one
@@ -552,6 +734,9 @@
     ++ removedOptionsInvariants hostName cfg
     ++ quadletInvariants hostName cfg
     ++ serverInvariants hostName cfg
+    ++ backupInvariants hostName cfg
+    ++ monitoringInvariants hostName cfg
+    ++ fail2banInvariants hostName cfg
     ++ graphicalExclusionInvariants hostName cfg
     ++ roleInvariants hostName cfg
     ++ lib.optionals (cfg.my.role == "desktop") (desktopInvariants hostName cfg);
@@ -613,6 +798,9 @@
         removedOptions = removedOptionsInvariants;
         quadlet = quadletInvariants;
         server = serverInvariants;
+        backup = backupInvariants;
+        monitoring = monitoringInvariants;
+        fail2ban = fail2banInvariants;
         graphicalExclusion = graphicalExclusionInvariants;
         role = roleInvariants;
         desktop = desktopInvariants;

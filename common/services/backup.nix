@@ -16,14 +16,17 @@
 
   # Consistent copies of the SQLite databases. Copying a live database file
   # mid-write gives a backup that may not open; `.backup` takes a proper
-  # snapshot through SQLite itself.
+  # snapshot through SQLite itself. The staging directory is deliberately not
+  # preserved: it only exists for the duration of a backup.
   sqliteStaging = "/persist/var/backup/sqlite";
   sqliteSnapshot = pkgs.writeShellScript "backup-sqlite-snapshot" ''
     set -eu
+    # Start empty so a database that is temporarily missing cannot leave an
+    # older snapshot behind to be backed up in its place.
+    ${pkgs.coreutils}/bin/rm -rf ${sqliteStaging}
     ${pkgs.coreutils}/bin/install -d -m 0700 ${sqliteStaging}
     snapshot() {
       if [ -f "$1" ]; then
-        ${pkgs.coreutils}/bin/rm -f "${sqliteStaging}/$2"
         ${pkgs.sqlite}/bin/sqlite3 "$1" ".backup '${sqliteStaging}/$2'"
       fi
     }
@@ -64,8 +67,10 @@ in {
       #   omada          the controller's MongoDB (sites, adopted devices)
       #   mosquitto      retained messages
       #   matterjs       Matter fabric credentials
-      #
-      # Frigate recordings (/media/frigate) are deliberately not included.
+      #   frigate        recordings (/media/frigate) are deliberately excluded;
+      #                  the local database/cache under /var/lib/frigate is not
+      #                  backed up either, since it is only useful with them and
+      #                  its config is declared in this repo.
       my.backup.paths = [
         "/persist/var/lib/homeassistant"
         "/persist/var/lib/authelia"
@@ -126,6 +131,9 @@ in {
           "/persist/var/lib/zigbee2mqtt/log"
         ];
         backupPrepareCommand = "${sqliteSnapshot}";
+        # The snapshots contain service secrets; do not leave them on disk
+        # between runs (postStop also runs when the backup fails).
+        backupCleanupCommand = "${pkgs.coreutils}/bin/rm -rf ${sqliteStaging}";
 
         timerConfig = {
           OnCalendar = "03:30";

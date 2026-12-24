@@ -430,6 +430,9 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
 | Graphical exclusion | a non-desktop host must not acquire a display manager |
 | Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker |
+| Backup coverage | every `my.backup.paths` entry is a preserved directory or the SQLite staging dir, and the staging dir is included |
+| Monitoring coverage | every exposed service/vhost and native extra has a Gatus endpoint; ntfy secret declared only when enabled |
+| fail2ban | Caddy jail uses a file backend and Caddy's log path; sshd jail enabled |
 | Role consistency | `my.role = "desktop"` implies `my.desktop.enable` |
 | Quadlet wiring | generator can find the units on a tmpfs root; auto-updated images are fully qualified; floating tags opt in to auto-update |
 | Removed options | `my.server.enable` / `my.user.media.enable` cannot silently return |
