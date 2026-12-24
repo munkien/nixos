@@ -125,6 +125,11 @@
 
   services.comin.enable = true;
 
+  # The server holds the home's credentials and is reachable over Tailscale
+  # SSH, so anything that can run as munkien should not be root for free.
+  # pc-anders keeps passwordless sudo so local scripts and agents still work.
+  security.sudo.wheelNeedsPassword = true;
+
   # This host has no persistent @home subvolume: /home is on the tmpfs root.
   # Preserve the whole home directory so /home/munkien IS /persist/home/munkien
   # (preservation bind-mounts the latter onto the former), instead of keeping
