@@ -33,7 +33,9 @@
       installedOnce = true;
       seen = true;
       version = generation.comfyuiBackend.version or "nix";
-      launchArgs = "--disable-auto-launch";
+      # Run VAE decoding on the CPU: the ROCm VAE path is the unstable part of
+      # this setup, while --cpu-vae is deterministic and supported upstream.
+      launchArgs = "--disable-auto-launch --cpu-vae";
       launchMode = "window";
       browserPartition = "shared";
       useSharedModels = true;
