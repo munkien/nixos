@@ -65,6 +65,12 @@
     #   ebusd            -- outbound to the adapter, and to mosquitto on localhost.
     #   ialarm2mqtt      -- publishes to mosquitto, exposes nothing.
     #   matterjs-server  -- network = host, UDP discovery on 5540/5353.
+    # This host's MagicDNS name. Services with a `tailnetPort` below are also
+    # served here, straight over Tailscale, with a certificate from tailscaled:
+    # no munkie.dk DNS, no Cloudflare challenge and no Authelia on that path.
+    # If the node is renamed in the Tailscale admin console, change it here too.
+    tailnet.hostname = "server-home-1-8.tail38426.ts.net";
+
     services = {
       # --- reverse-proxied by Caddy, protected by Authelia 2FA ---
       # No `ports`: these are not opened in the firewall. Caddy reaches the
@@ -73,10 +79,12 @@
       homeassistant = {
         hostname = "ha.munkie.dk";
         proxyPort = 8123;
+        tailnetPort = 18123;
       };
       frigate = {
         hostname = "frigate.munkie.dk";
         proxyPort = 5000;
+        tailnetPort = 15000;
       };
 
       # The Authelia portal is itself proxied by Caddy, but must not be
@@ -92,6 +100,7 @@
       zigbee2mqtt = {
         hostname = "z2m.munkie.dk";
         proxyPort = 8321;
+        tailnetPort = 18321;
       };
 
       # --- LAN only (direct firewall openings) ---

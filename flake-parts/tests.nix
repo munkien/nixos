@@ -575,6 +575,12 @@
       expectedVhosts = builtins.filter (h: h != null) (lib.mapAttrsToList (_: s: s.hostname) cfg.my.services);
       uncoveredVhosts = builtins.filter (h: !(builtins.elem "https://${h}" vhostUrls)) expectedVhosts;
 
+      tailnetUrls = map (e: e.url) (builtins.filter (e: (e.group or "") == "Via Tailscale") endpoints);
+      expectedTailnet =
+        map (s: "https://${toString cfg.my.tailnet.hostname}:${toString s.tailnetPort}")
+        (builtins.filter (s: s.tailnetPort != null) (builtins.attrValues cfg.my.services));
+      uncoveredTailnet = builtins.filter (u: !(builtins.elem u tailnetUrls)) expectedTailnet;
+
       requiredExtras =
         lib.optional (cfg.services.ebusd.enable or false) "tcp://127.0.0.1:${toString cfg.services.ebusd.port}"
         ++ lib.optional (cfg.services.glances.enable or false) "tcp://127.0.0.1:${toString cfg.services.glances.port}";
@@ -592,6 +598,13 @@
         ${lib.concatStringsSep ", " uncoveredVhosts}.
         A local TCP check stays green when Caddy or its certificate is broken,
         which is why every vhost also needs the https:// endpoint.
+      '')
+
+      (assertTrue "gatus-monitors-tailnet-ports-${hostName}" (uncoveredTailnet == []) ''
+        my.services tailnetPort(s) with no Gatus HTTPS check:
+        ${lib.concatStringsSep ", " uncoveredTailnet}.
+        The tailnet listener is the way in when the public zone is broken, so
+        it must not be the one path nobody is watching.
       '')
 
       (assertTrue "gatus-monitors-native-extras-${hostName}" (missingExtras == []) ''

@@ -4,6 +4,13 @@
   ...
 }: let
   cfg = config.my.services;
+  tailnet = config.my.tailnet;
+
+  # Services that also get a listener on this host's tailnet name.
+  tailnetServices = lib.filterAttrs (_: s: s.tailnetPort != null) cfg;
+  tailnetPorts = lib.mapAttrsToList (_: s: s.tailnetPort) tailnetServices;
+  # Every port a service binds or publishes on the host; Caddy cannot share one.
+  takenPorts = lib.concatMap (s: s.ports ++ lib.optional (s.proxyPort != null) s.proxyPort) (lib.attrValues cfg);
 
   # One declaration per service: which ports are directly reachable, and
   # (optionally) which public hostname should reverse-proxy to it.
@@ -59,6 +66,22 @@
         '';
       };
 
+      tailnetPort = lib.mkOption {
+        type = lib.types.nullOr lib.types.port;
+        default = null;
+        example = 18123;
+        description = ''
+          Also serve this service at https://<my.tailnet.hostname>:<tailnetPort>,
+          with a certificate Caddy fetches from the local Tailscale daemon.
+          This path depends on neither the public DNS zone nor its ACME DNS
+          challenge, so it keeps working when those are broken.
+
+          There is NO Authelia in front of it: being a member of the tailnet
+          is the access control. The port is not opened in the firewall; it is
+          reachable over Tailscale only because tailscale0 is a trusted interface.
+        '';
+      };
+
       localPort = lib.mkOption {
         type = lib.types.nullOr lib.types.port;
         readOnly = true;
@@ -91,6 +114,19 @@
     then builtins.head authelia.ports
     else 9091;
 in {
+  options.my.tailnet.hostname = lib.mkOption {
+    type = lib.types.nullOr lib.types.str;
+    default = null;
+    example = "server-home-1.tail0123.ts.net";
+    description = ''
+      This host's full MagicDNS name, as `tailscale status` shows it. Tailscale
+      only issues a certificate for the name the node actually has, which is
+      assigned by the control plane (and gets a numeric suffix when the name is
+      taken), so it is written down here rather than derived from the hostname.
+      Required by `my.services.<name>.tailnetPort`.
+    '';
+  };
+
   options.my.services = lib.mkOption {
     type = lib.types.attrsOf serviceType;
     default = {};
@@ -123,6 +159,31 @@ in {
         '';
       })
       cfg
+      ++ lib.mapAttrsToList (name: s: {
+        assertion = tailnet.hostname != null && s.localPort != null;
+        message = ''
+          my.services.${name}.tailnetPort is set, which needs my.tailnet.hostname
+          (this host's MagicDNS name) and a port to proxy to (`proxyPort` or `ports`).
+        '';
+      })
+      tailnetServices
+      ++ [
+        {
+          assertion = lib.allUnique tailnetPorts;
+          message = ''
+            Two my.services entries share a tailnetPort. They are all served on
+            one name, so the port is what tells them apart.
+          '';
+        }
+        {
+          assertion = lib.all (p: !(lib.elem p takenPorts)) tailnetPorts;
+          message = ''
+            A my.services tailnetPort equals a port a service already uses on
+            this host (`ports` or `proxyPort`). Caddy listens on tailnetPort on
+            every address, so it has to be a free port.
+          '';
+        }
+      ]
       ++ lib.optional (lib.any (s: s.hostname != null && s.forwardAuth) (lib.attrValues cfg)) {
         assertion = cfg ? authelia && cfg.authelia.hostname != null;
         message = ''
@@ -137,6 +198,11 @@ in {
 
     networking.firewall.allowedUDPPorts =
       lib.concatMap (s: s.udpPorts) (lib.attrValues cfg);
+
+    # tailscaled hands certificates for its own name only to root and to this
+    # user. Caddy asks for one by itself for any *.ts.net site.
+    services.tailscale.permitCertUid =
+      lib.mkIf (tailnetServices != {}) config.services.caddy.user;
 
     services.caddy.virtualHosts = lib.mkMerge (
       lib.mapAttrsToList (
@@ -155,6 +221,12 @@ in {
                 ${forwardAuth}reverse_proxy 127.0.0.1:${proxyTarget}
               '';
             };
+          }
+          // lib.optionalAttrs (s.tailnetPort != null) {
+            # No forward_auth; see the tailnetPort option.
+            "https://${toString tailnet.hostname}:${toString s.tailnetPort}".extraConfig = ''
+              reverse_proxy 127.0.0.1:${toString s.localPort}
+            '';
           }
       )
       cfg

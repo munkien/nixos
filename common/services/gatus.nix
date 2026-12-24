@@ -48,6 +48,23 @@
     })
     (lib.filterAttrs (_: s: s.hostname != null) services);
 
+  # The second way in: the host's tailnet name, served by Caddy with a
+  # certificate from tailscaled and no Authelia. It exists so that a broken
+  # munkie.dk zone does not lock everyone out, so it is watched separately.
+  tailnetEndpoints =
+    lib.mapAttrsToList (name: s: {
+      name = "${name} (tailnet :${toString s.tailnetPort})";
+      inherit alerts;
+      group = "Via Tailscale";
+      url = "https://${toString config.my.tailnet.hostname}:${toString s.tailnetPort}";
+      interval = "2m";
+      conditions = [
+        "[STATUS] < 500"
+        "[CERTIFICATE_EXPIRATION] > 168h"
+      ];
+    })
+    (lib.filterAttrs (_: s: s.tailnetPort != null) services);
+
   # Native services that listen locally but are not declared in my.services:
   # ebusd opens its command port on loopback, and glances owns its port via
   # openFirewall instead of my.services. Both ports come from their NixOS
@@ -97,7 +114,7 @@ in {
 
         # This translates directly into the Gatus config.yaml
         settings = {
-          endpoints = localEndpoints ++ extraEndpoints ++ vhostEndpoints;
+          endpoints = localEndpoints ++ extraEndpoints ++ vhostEndpoints ++ tailnetEndpoints;
           web.port = 8080;
         };
       };

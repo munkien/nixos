@@ -56,7 +56,10 @@ A service on `server-home-1` touches the same few places every time:
    (section 4); a declared secret whose file is missing fails evaluation.
 5. **`hosts/server-home-1/default.nix`** — import the module and declare
    exposure under `my.services.<name>`: `hostname` + `proxyPort` for a Caddy
-   vhost behind Authelia, or `ports` for a direct firewall opening. Gatus
+   vhost behind Authelia, or `ports` for a direct firewall opening. Add
+   `tailnetPort` to also serve it at `https://<my.tailnet.hostname>:<port>`
+   over Tailscale, without Authelia and without depending on the public
+   zone. Gatus
    checks are derived from this entry; nothing to add there. A service that
    talks to another reads its port from the catalogue
    (`config.my.services.<other>.localPort`; MQTT clients use
