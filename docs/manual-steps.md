@@ -455,7 +455,45 @@ metadata and data on each pool.
 5. On the next CI image rebuild, confirm the new base image passed the Ubuntu
    `SHA256SUMS.gpg` check and that Chrome installed from Google's apt repo
    (the build log shows no `curl ... chrome.deb`).
+6. Consider rotating the shared Tailscale auth key in
+   `secrets/common/tailscale.age`: create one tagged, ephemeral key per host in
+   the Tailscale admin console, rekey the secrets, and revoke the old shared
+   key. Unlisted dev ports on `pc-anders` are no longer reachable over the
+   tailnet; use SSH tunnels or declare explicit `tailscale0` ports if needed.
 
 **Worked when.** `https://glances.munkie.dk` reaches Authelia, the runner
 registers successfully, SSH works over the tailnet hostname, and a job runs
 in a freshly rebuilt base image.
+
+## 11. Add firmware passwords and Secure Boot later
+
+**Why.** Secure Boot is off on both hosts. The cheap boot hardening is already
+done: the systemd-boot editor is disabled and `kernel.sysrq` is restricted to
+176. Enabling Secure Boot needs physical access to enroll keys in firmware,
+and the disks are still unencrypted, so the benefit is mostly protection
+against tampering with the boot chain rather than data theft. This is the
+recipe for when that is worth doing.
+
+**Do.**
+
+1. At the keyboard and monitor of each host, set a firmware administrator
+   password and, if the firmware allows it, disable booting from removable
+   media. Have a recovery USB stick available before changing Secure Boot.
+2. Add `lanzaboote` as a flake input, import its NixOS module, and switch
+   `boot.loader.systemd-boot.enable` off in favour of
+   `boot.lanzaboote = { enable = true; pkiBundle = "/var/lib/sbctl"; }`.
+   Because `/var` is on the tmpfs root, preserve the PKI bundle in
+   `/persist/var/lib/sbctl` (or preserve `/var/lib/sbctl`) and keep an
+   encrypted offline copy of the keys.
+3. On each host, create the keys with `sudo sbctl create-keys`, build and
+   switch the generation, then enroll the keys from firmware setup with
+   `sbctl enroll-keys` (including Microsoft's keys only if firmware or
+   option ROMs need them). Enable Secure Boot in firmware and verify with
+   `bootctl status` and `sudo sbctl verify`.
+4. Reboot through an older generation from the systemd-boot menu to confirm
+   rollback still works with Secure Boot enabled, and record how to recover if
+   a key is lost or a firmware update clears the enrolled keys.
+
+**Worked when.** Both hosts boot with Secure Boot enabled, `bootctl status`
+reports Secure Boot enabled, an older generation still boots from the menu,
+and the key backup is stored outside the hosts.
