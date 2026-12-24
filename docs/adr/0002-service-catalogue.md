@@ -2,7 +2,7 @@
 
 **Status:** Proposed. Decision 4 is implemented: Gatus derives its endpoints
 from `my.services`, and the MQTT broker's listener and its Nix-configured
-clients (zigbee2mqtt, ebusd, frigate) read the port from
+clients (zigbee2mqtt, ebusd, frigate, ialarm2mqtt) read the port from
 `my.services.mosquitto` through `common/services/mqtt-broker.nix`. The other
 decisions are not implemented. The Context below describes the hardcoded
 endpoints as they were when this was written.

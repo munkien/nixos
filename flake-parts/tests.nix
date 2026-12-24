@@ -424,7 +424,8 @@
     # The broker's port is written once, in the host's my.services.mosquitto.
     # The listener and every Nix-configured client must agree with it, so a
     # literal reintroduced in a service module is caught here. (ialarm2mqtt is
-    # absent: its broker address lives in an age secret Nix cannot read.)
+    # absent: its address is patched into the secret config at start, by a
+    # script that reads the same helper.)
     (assertTrue "mqtt-port-from-catalogue-${hostName}" (let
       port = cfg.my.services.mosquitto.localPort or null;
       enabled = path: lib.attrByPath path false cfg;

@@ -47,9 +47,7 @@ in {
   config.my.frigateSettings = {
     mqtt = {
       enabled = true;
-      # Frigate runs in a bridged container, where loopback is the container
-      # itself, so it reaches the broker through the host's own LAN name.
-      host = "${config.networking.hostName}.home.arpa";
+      host = broker.hostFromContainer;
       inherit (broker) port;
       client_id = "frigate";
       user = "{FRIGATE_MQTT_USER}";

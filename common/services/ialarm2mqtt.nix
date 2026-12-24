@@ -4,11 +4,16 @@
   ...
 }: let
   quadlet = import ./quadlet-defaults.nix;
+  broker = import ./mqtt-broker.nix {inherit config;};
 
   # ialarm-mqtt's config is an encrypted user-supplied secret and requires
   # mqtt.username/mqtt.password to be present. Rewrite a runtime copy with the
   # broker account so the existing alarm/server settings stay untouched while
   # the broker credential stays out of the Nix store and git.
+  #
+  # The broker address is overwritten too, from the service catalogue, so the
+  # secret no longer decides where the broker is. ialarm-mqtt's own template
+  # writes mqtt.port as a string, hence the quotes.
   ialarmConfig = pkgs.writeShellScript "ialarm2mqtt-config" ''
     set -eu
     umask 077
@@ -17,7 +22,9 @@
     trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
     MQTT_PASSWORD="$(${pkgs.coreutils}/bin/cat ${config.age.secrets.mosquitto-ialarm2mqtt.path})" \
       ${pkgs.yq-go}/bin/yq -e '
-        .mqtt.username = "ialarm2mqtt"
+        .mqtt.host = "${broker.hostFromContainer}"
+        | .mqtt.port = "${toString broker.port}"
+        | .mqtt.username = "ialarm2mqtt"
         | .mqtt.password = strenv(MQTT_PASSWORD)
       ' ${config.age.secrets.ialarm2mqtt-config.path} > "$tmp"
     ${pkgs.coreutils}/bin/chmod 0400 "$tmp"
@@ -25,6 +32,8 @@
     trap - EXIT
   '';
 in {
+  assertions = [(broker.assertionFor "ialarm2mqtt")];
+
   age.secrets.ialarm2mqtt-config = {
     rekeyFile = ../../secrets/services/ialarm2mqtt.age;
     mode = "0400";

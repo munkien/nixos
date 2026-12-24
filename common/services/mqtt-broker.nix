@@ -18,6 +18,11 @@ in {
     then null
     else broker.localPort;
 
+  # The broker as seen from a bridged container, where loopback is the
+  # container itself: the host's own LAN name. Host-network and native
+  # clients use loopback instead.
+  hostFromContainer = "${config.networking.hostName}.home.arpa";
+
   assertionFor = client: {
     assertion = broker != null && broker.localPort != null;
     message = ''
