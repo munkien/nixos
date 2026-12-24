@@ -27,32 +27,21 @@ applies it; nothing reaches a host if CI is red.
 
 ---
 
-## 0. Finish the DNSSEC repair for munkie.dk (certificates, stale DS records)
+## 0. Remove the stale DS records for munkie.dk
 
-**Why.** The DNSSEC chain is valid again (checked 2026-12-24): the `.dk`
-registry publishes `DS 2371`, which matches the key Cloudflare signs with, and
-1.1.1.1, 8.8.8.8 and 9.9.9.9 all answer `NOERROR` with the `ad` flag. Two
-things are left:
+**Why.** The DNSSEC chain is valid again and Caddy has its certificates
+(checked 2026-12-24): the `.dk` registry publishes `DS 2371`, which matches
+the key Cloudflare signs with. The registry still also publishes four DS
+records for keys that no longer exist (key tags `63457` and `52081`, SHA-256
+and SHA-384 each). Validation works because one matching DS is enough, but
+they are leftovers of the old signing keys and DNSSEC checkers flag them.
 
-1. Caddy on server-home-1 still serves no certificate for `ha`, `frigate`,
-   `authelia` and `z2m.munkie.dk` (the TLS handshake ends in `internal
-   error`). It was failing while the zone was broken and now waits out a
-   retry back-off that can last hours.
-2. The registry still publishes four DS records for keys that no longer exist
-   (key tags `63457` and `52081`, SHA-256 and SHA-384 each). Validation works
-   because one matching DS is enough, but they are leftovers of the old
-   signing keys and DNSSEC checkers flag them.
+**Do.** At the registrar (Punktum dk self-service, or your registrar's):
+delete the DS records with key tags `63457` and `52081`. Keep `2371`
+(`2371 13 2 B446F528...0B1470AB`); deleting it too breaks the domain again.
 
-**Do.**
-
-- On server-home-1: `sudo systemctl restart caddy`, to retry at once.
-- At the registrar (Punktum dk self-service, or your registrar's): delete the
-  DS records with key tags `63457` and `52081`. Keep `2371`
-  (`2371 13 2 B446F528...0B1470AB`); deleting it too breaks the domain again.
-
-**Worked when.** `sudo journalctl -u caddy -f` shows `certificate obtained
-successfully` for the four names, and `dig DS munkie.dk @1.1.1.1` lists only
-key tag `2371` (the old records stay cached for up to two hours).
+**Worked when.** `dig DS munkie.dk @1.1.1.1` lists only key tag `2371` (the
+old records stay cached for up to two hours).
 
 ## 1. Turn on Gatus alerts (ntfy)
 
