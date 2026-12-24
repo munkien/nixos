@@ -43,7 +43,7 @@
     user = {
       developer.enable = lib.mkEnableOption "Enable various developer tools";
 
-      imageGeneration.enable = lib.mkEnableOption "ComfyUI Desktop and Forge WebUI with the Pony Diffusion V6 XL checkpoint";
+      imageGeneration.enable = lib.mkEnableOption "ComfyUI Desktop with the Pony Diffusion V6 XL checkpoint";
 
       paseo = lib.mkOption {
         type = lib.types.submodule {

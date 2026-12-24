@@ -99,7 +99,7 @@ Everything else is opt-in per host:
 | **What kind of machine this is** | `my.role = "server" \| "desktop" \| "kiosk"` |
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
-| Image generation UIs (ComfyUI Desktop + Forge WebUI, user-scoped) | `my.user.imageGeneration.enable` |
+| Image generation UI (ComfyUI Desktop, user-scoped) | `my.user.imageGeneration.enable` |
 | Podman group access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
 | Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |

@@ -1,13 +1,12 @@
 {
   pkgs,
-  inputs,
   lib,
   osConfig,
   config,
   ...
 }: let
   generation = import ../../packages/image-generation.nix {
-    inherit pkgs inputs;
+    inherit pkgs;
   };
 
   home = config.home.homeDirectory;
@@ -45,10 +44,7 @@
   ];
 in
   lib.mkIf osConfig.my.user.imageGeneration.enable {
-    home.packages = [
-      generation.comfyuiDesktop
-      generation.forgeWebui
-    ];
+    home.packages = [generation.comfyuiDesktop];
 
     home.file = {
       # ComfyUI Desktop managed installation layout. The backend is read-only
@@ -77,9 +73,8 @@ in
         };
       };
 
-      # Both UIs read the same store copy of Pony Diffusion V6 XL.
+      # ComfyUI reads the store copy of Pony Diffusion V6 XL.
       "ComfyUI-Shared/models/checkpoints/${comfyModel}".source = generation.ponyDiffusionV6XL;
-      ".local/share/stable-diffusion-webui-forge/models/Stable-diffusion/${comfyModel}".source = generation.ponyDiffusionV6XL;
     };
 
     xdg.desktopEntries = {
@@ -92,15 +87,6 @@ in
         categories = ["Graphics" "3DGraphics"];
         terminal = false;
         startupNotify = true;
-      };
-
-      forge-webui = {
-        name = "Forge WebUI";
-        genericName = "Diffusion model GUI";
-        comment = "Stable Diffusion WebUI Forge (ROCm) with Pony Diffusion V6 XL";
-        exec = "${generation.forgeWebui}/bin/forge-webui --autolaunch";
-        categories = ["Graphics" "3DGraphics"];
-        terminal = true;
       };
     };
   }
