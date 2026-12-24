@@ -7,7 +7,7 @@
 
   # One declaration per service: which ports are directly reachable, and
   # (optionally) which public hostname should reverse-proxy to it.
-  serviceType = lib.types.submodule {
+  serviceType = lib.types.submodule ({config, ...}: {
     options = {
       ports = lib.mkOption {
         type = lib.types.listOf lib.types.port;
@@ -58,8 +58,26 @@
           own vhost would redirect the login page back to itself.
         '';
       };
+
+      localPort = lib.mkOption {
+        type = lib.types.nullOr lib.types.port;
+        readOnly = true;
+        default =
+          if config.proxyPort != null
+          then config.proxyPort
+          else if config.ports != []
+          then builtins.head config.ports
+          else null;
+        defaultText = lib.literalExpression "proxyPort, else the first of ports, else null";
+        description = ''
+          The port this service answers on from the host itself: its proxy
+          target if it has one, otherwise the first port it opens. Derived, not
+          set. This is what another service on the same host reads instead of
+          repeating the port as a literal (ADR-0002, decision 4).
+        '';
+      };
     };
-  };
+  });
 
   # Authelia's port is declared in my.services like every other exposure.
   # Fall back to its conventional port when evaluating without an authelia
@@ -126,11 +144,7 @@ in {
           lib.optionalAttrs (s.hostname != null) {
             ${s.hostname} = {
               extraConfig = let
-                proxyTarget = toString (
-                  if s.proxyPort != null
-                  then s.proxyPort
-                  else builtins.head s.ports
-                );
+                proxyTarget = toString s.localPort;
                 forwardAuth = lib.optionalString s.forwardAuth ''
                   forward_auth 127.0.0.1:${toString autheliaPort} {
                     uri /api/authz/forward-auth

@@ -57,7 +57,10 @@ A service on `server-home-1` touches the same few places every time:
 5. **`hosts/server-home-1/default.nix`** — import the module and declare
    exposure under `my.services.<name>`: `hostname` + `proxyPort` for a Caddy
    vhost behind Authelia, or `ports` for a direct firewall opening. Gatus
-   checks are derived from this entry; nothing to add there.
+   checks are derived from this entry; nothing to add there. A service that
+   talks to another reads its port from the catalogue
+   (`config.my.services.<other>.localPort`; MQTT clients use
+   `common/services/mqtt-broker.nix`) instead of writing the number again.
 6. New files must be `git add`ed before `nix flake check` can see them. Then
    commit and push `main`; CI promotes it to `deploy` (section 6).
 
@@ -429,7 +432,7 @@ intentional config changes) and **explicit guards** (for specific regressions):
 | Storage | bcachefs hosts keep autoScrub enabled and declare metadata/data replication in the generated infrastructure config (`bcachefs-replication-declared-<host>`) |
 | Desktop relationships | graphical ⇒ SDDM + Plasma; gaming ⇒ desktop |
 | Graphical exclusion | a non-desktop host must not acquire a display manager |
-| Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker |
+| Server boundaries | home-infra quadlet containers never land on a desktop host; zigbee2mqtt implies a broker; the broker listener and its clients use the port declared in `my.services.mosquitto` (`mqtt-port-from-catalogue-<host>`) |
 | Backup coverage | every `my.backup.paths` entry is a preserved directory or the SQLite staging dir, and the staging dir is included |
 | Monitoring coverage | every exposed service/vhost and native extra has a Gatus endpoint; ntfy secret declared only when enabled |
 | fail2ban | Caddy jail uses a file backend and Caddy's log path; sshd jail enabled |

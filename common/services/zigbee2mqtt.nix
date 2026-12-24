@@ -4,6 +4,7 @@
   ...
 }: let
   cfg = config.my.zigbee2mqtt.pinNetwork;
+  broker = import ./mqtt-broker.nix {inherit config;};
 in {
   options.my.zigbee2mqtt.pinNetwork = {
     enable = lib.mkEnableOption ''
@@ -39,6 +40,8 @@ in {
   };
 
   config = {
+    assertions = [(broker.assertionFor "zigbee2mqtt")];
+
     age.secrets.zigbee2mqtt-secrets = {
       name = "zigbee2mqtt-secrets.yaml";
       rekeyFile = ../../secrets/services/zigbee2mqtt-secrets.age;
@@ -52,7 +55,7 @@ in {
       settings = {
         mqtt = {
           base_topic = "zigbee2mqtt";
-          server = "mqtt://127.0.0.1:1883";
+          server = "mqtt://127.0.0.1:${toString broker.port}";
           user = "zigbee2mqtt";
           # Referenced at runtime so the password stays out of the Nix store
           # and out of Zigbee2MQTT's persisted configuration.yaml.

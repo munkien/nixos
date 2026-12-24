@@ -1,4 +1,10 @@
-{lib, ...}: let
+{
+  config,
+  lib,
+  ...
+}: let
+  broker = import ../mqtt-broker.nix {inherit config;};
+
   # Camera defaults, so the three cameras do not repeat the same four settings.
   #
   # detect resolution is 1280x720, not the 1920x1080 these cameras capture.
@@ -36,10 +42,15 @@ in {
   };
 
   # Rendered to frigate's config.yml by the service module.
+  config.assertions = [(broker.assertionFor "frigate")];
+
   config.my.frigateSettings = {
     mqtt = {
       enabled = true;
-      host = "server-home-1.home.arpa";
+      # Frigate runs in a bridged container, where loopback is the container
+      # itself, so it reaches the broker through the host's own LAN name.
+      host = "${config.networking.hostName}.home.arpa";
+      inherit (broker) port;
       client_id = "frigate";
       user = "{FRIGATE_MQTT_USER}";
       password = "{FRIGATE_MQTT_PASSWORD}";

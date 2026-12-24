@@ -5,6 +5,7 @@
   ...
 }: let
   ebusd = config.services.ebusd;
+  broker = import ./mqtt-broker.nix {inherit config;};
 
   # The upstream module puts the MQTT password directly in ExecStart, which
   # would place a credential in the Nix store and process arguments. Rebuild
@@ -41,13 +42,15 @@
     exec ${ebusd.package}/bin/ebusd ${ebusdArgs} ${lib.escapeShellArgs ebusd.extraArguments}
   '';
 in {
+  assertions = [(broker.assertionFor "ebusd")];
+
   services.ebusd = {
     enable = true;
     device = "ens:192.168.88.248:9999";
     mqtt = {
       enable = true;
       host = "localhost";
-      port = 1883;
+      inherit (broker) port;
       home-assistant = true;
       user = "ebusd";
       password = "";

@@ -421,6 +421,26 @@
         broker or point zigbee2mqtt at a remote one.
       '')
 
+    # The broker's port is written once, in the host's my.services.mosquitto.
+    # The listener and every Nix-configured client must agree with it, so a
+    # literal reintroduced in a service module is caught here. (ialarm2mqtt is
+    # absent: its broker address lives in an age secret Nix cannot read.)
+    (assertTrue "mqtt-port-from-catalogue-${hostName}" (let
+      port = cfg.my.services.mosquitto.localPort or null;
+      enabled = path: lib.attrByPath path false cfg;
+    in
+      ((cfg.services.mosquitto.enable or false)
+        -> lib.all (l: l.port == port) cfg.services.mosquitto.listeners)
+      && (enabled ["services" "zigbee2mqtt" "enable"]
+        -> lib.hasSuffix ":${toString port}" cfg.services.zigbee2mqtt.settings.mqtt.server)
+      && (enabled ["services" "ebusd" "enable"] -> cfg.services.ebusd.mqtt.port == port)
+      && ((cfg.virtualisation.quadlet.containers or {}) ? frigate
+        -> cfg.my.frigateSettings.mqtt.port == port)) ''
+      The MQTT broker listener or one of its clients (zigbee2mqtt, ebusd,
+      frigate) uses a port other than my.services.mosquitto's. Read the port
+      through common/services/mqtt-broker.nix instead of writing a literal.
+    '')
+
     (assertTrue "paseo-loopback-${hostName}" (
         !cfg.my.user.paseo.enable
         || (lib.hasPrefix "127.0.0.1:" cfg.my.user.paseo.listen

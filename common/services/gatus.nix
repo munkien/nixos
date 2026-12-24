@@ -15,15 +15,6 @@
     send-on-resolved = true;
   };
 
-  # The port a service answers on locally: its proxy target if it has one,
-  # otherwise the first port it opens.
-  localPort = s:
-    if s.proxyPort != null
-    then s.proxyPort
-    else if s.ports != []
-    then builtins.head s.ports
-    else null;
-
   # One TCP check per declared service. Derived from my.services (ADR 0002,
   # decision 4) instead of a hand-written list, which is how this file came to
   # watch two services out of ten. Gatus does not check itself: if it is down
@@ -32,11 +23,11 @@
     lib.mapAttrsToList (name: s: {
       inherit name alerts;
       group = "Local";
-      url = "tcp://127.0.0.1:${toString (localPort s)}";
+      url = "tcp://127.0.0.1:${toString s.localPort}";
       interval = "1m";
       conditions = ["[CONNECTED] == true"];
     })
-    (lib.filterAttrs (name: s: name != "gatus" && localPort s != null) services);
+    (lib.filterAttrs (name: s: name != "gatus" && s.localPort != null) services);
 
   # The path a browser takes: DNS name -> Caddy -> (Authelia) -> service, with
   # a real certificate. This is the path that actually breaks -- e.g. when

@@ -1,6 +1,10 @@
-{config, ...}: {
+{config, ...}: let
+  broker = import ./mqtt-broker.nix {inherit config;};
+in {
+  assertions = [(broker.assertionFor "mosquitto")];
+
   # Every MQTT client authenticates with its own password and explicit topic
-  # ACLs. Anonymous access is disabled; port 1883 stays exposed to LAN and
+  # ACLs. Anonymous access is disabled; the broker port stays exposed to LAN and
   # Tailscale via my.services.mosquitto.
   #
   # Home Assistant reads the MQTT password through the UI MQTT integration
@@ -19,8 +23,10 @@
     persistence = true;
     listeners = [
       {
-        # No address: listen on all interfaces, matching the declared 1883
-        # exposure. Authentication is what protects the broker.
+        # No address: listen on all interfaces, matching the exposure the
+        # host declares in my.services.mosquitto, which is also where the
+        # port comes from. Authentication is what protects the broker.
+        inherit (broker) port;
         settings = {
           allow_anonymous = false;
         };

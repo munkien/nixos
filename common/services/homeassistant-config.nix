@@ -1,4 +1,8 @@
-{lib, ...}: {
+{
+  config,
+  lib,
+  ...
+}: {
   # Home Assistant's declarative surface.
   #
   # Modelled on ./frigate/config.nix: settings are attrsets that get typed by
@@ -282,7 +286,7 @@
   # writable message definition for register 0f, so `.../set` cannot reach it
   # either. The only two routes are the `ebusctl hex` command and the raw
   # command port, so this shells out to the port over nc from inside the
-  # container: ebusd publishes on the host netns so 127.0.0.1:8888 is
+  # container: ebusd listens in the host netns, so its command port on 127.0.0.1 is
   # reachable, and the HA image has no ebusctl.
   #
   # A shell_command has to be declared somewhere HA reads at startup. It cannot
@@ -322,7 +326,7 @@
           print("vaillant_push_room_temp: reading out of range: %r" % (t,), file=sys.stderr)
           sys.exit(1)
       frame = "hex 15b5240a06010a010f00" + struct.pack("<f", t).hex() + "\n"
-      s = socket.create_connection(("127.0.0.1", 8888), timeout=3)
+      s = socket.create_connection(("127.0.0.1", ${toString config.services.ebusd.port}), timeout=3)
       s.sendall(frame.encode())
       reply = s.recv(64).decode(errors="replace").strip()
       s.close()
