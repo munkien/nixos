@@ -29,7 +29,7 @@ applies it; nothing reaches a host if CI is red.
 
 ## 0. Fix DNSSEC for munkie.dk (the vhosts are down until this is done)
 
-**Why.** `ha.munkie.dk`, `frigate.munkie.dk` and `authelia.munkie.dk` do not
+**Why.** `ha.munkie.dk`, `frigate.munkie.dk`, `authelia.munkie.dk` and `z2m.munkie.dk` do not
 resolve on validating resolvers, and Caddy cannot obtain certificates for
 them. Checked 2026-12-23:
 
@@ -60,7 +60,7 @@ Nothing in this repository can fix it.
 **Worked when.** `dig NS munkie.dk @1.1.1.1` answers `NOERROR` (allow up to a
 day for the registry and caches), and on server-home-1
 `sudo journalctl -u caddy -f` shows `certificate obtained successfully` for
-the three names. Caddy retries by itself; its state is now preserved under
+the four names. Caddy retries by itself; its state is now preserved under
 `/persist/var/lib/caddy`, so the certificates survive reboots.
 
 ## 1. Log Tailscale back in on pc-anders
@@ -232,24 +232,24 @@ Consider, separately:
   requests for every change unless `just deploy`, which pushes to `main`
   directly, is changed to match.
 - *Require signed commits* on `main` and `deploy` (defense in depth; comin
-  already rejects unsigned commits). If GitHub does not yet know the owner's
-  SSH key as a signing key, add `~/.ssh/id_ed25519.pub` under GitHub → Settings
-  → SSH and GPG keys → New SSH key → *Signing Key*. Do **not** add GitHub's
-  web-flow key or a bot key to `keys/allowed_signers`; the only allowed signer
-  is the owner's personal SSH key (`~/.ssh/id_ed25519`, same as
-  `users/munkien/userkey.pub`).
+  already rejects unsigned commits). If GitHub does not yet know the signing
+  keys as signing keys, add `~/.ssh/id_ed25519.pub` (owner) and
+  `~/.ssh/id_ed25519_ai_signing.pub` (AI) under GitHub → Settings → SSH and GPG
+  keys → New SSH key → *Signing Key*. Do **not** add GitHub's web-flow key or
+  a bot key to `keys/allowed_signers`: it allows the owner's personal SSH key
+  (`~/.ssh/id_ed25519`, same as `users/munkien/userkey.pub`) and the
+  no-passphrase AI signing key (`ai-signing@munkien`), which is a Signing Key
+  only and not the repo deploy key used for pushing.
 - A ruleset on `testing-*` restricting creation/update to the owner even
   though comin no longer follows those refs.
 
-**Merge lock-update PRs with a signed commit.** GitHub's auto-merge
-(`.github/workflows/automerge-flake-update.yml`) creates a merge commit with
-the bot/web-flow identity, which is unsigned from comin's point of view; after
-this change such a commit reaches `deploy` but comin logs "not signed" and does
-not deploy it until a later signed commit on `main` includes it. Either disable
-auto-merge and merge `automation/flake-update` locally with a signed merge,
+**Merge lock-update PRs with a signed commit.** The auto-merge workflow has
+been removed: GitHub's merge API creates a bot/web-flow merge commit, which is
+unsigned from comin's point of view and therefore not deployed. Fetch
+`automation/flake-update` locally and merge it into `main` with a signed merge,
 rebase or cherry-pick (`git merge --no-ff -S automation/flake-update` or
-rebase and commit), or leave auto-merge off until the workflow has a signing
-path. Never resolve this by trusting the web-flow key.
+rebase and commit), then push `main` so CI promotes the signed commit. Never
+resolve this by trusting the web-flow key.
 
 **Worked when.** From a workstation, `git push origin HEAD:deploy` is rejected;
 `git log --show-signature -1 origin/main` shows a good SSH signature from the
@@ -367,16 +367,18 @@ sudo rm -rf /persist/var/lib/vector
 
 **Why.** The nightly workflow (`.github/workflows/main.yml`) opens or refreshes
 a pull request from `automation/flake-update` and dispatches Fleet checks on
-it. When that run is green, `.github/workflows/automerge-flake-update.yml`
-merges it and dispatches Fleet checks on `main`, which promotes the update to
-`deploy`. None of this has run yet, so the first night is the test.
+it. Auto-merge is removed because a GitHub merge commit is unsigned and comin
+rejects it, so a green pull request waits for you to merge it locally with a
+signed commit. None of this has run since that change, so the first night is
+the test.
 
 **Do.** The morning after, check `gh run list --limit 10`. A red Fleet checks
 run on `automation/flake-update` leaves the pull request open: fix it or wait
 for the next night. If `check-flake-file` is red, the fix is in the README
-under "`check-flake-file` and lockfile flattening". If the merge step itself
-is refused (for example by a branch rule on `main`), merge the pull request by
-hand and run `gh workflow run checks.yml --ref main`.
+under "`check-flake-file` and lockfile flattening". If the run is green, fetch
+the branch and merge it into `main` with a signed commit, then push `main`.
+If a branch rule blocks the push, run `gh workflow run checks.yml --ref main`
+after the push, or merge with the rule satisfied.
 
 The old bot pull request #32 (branch `update_flake_lock_action`) comes from the
 previous workflow and can be closed, and its branch deleted:

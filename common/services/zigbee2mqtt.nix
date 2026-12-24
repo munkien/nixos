@@ -69,6 +69,10 @@ in {
           enabled = true;
         };
         frontend = {
+          # Loopback only; Caddy proxies it behind Authelia (see the host's
+          # my.services.zigbee2mqtt). The frontend can control devices and save
+          # JS converters, so it must not be reachable unauthenticated.
+          host = "127.0.0.1";
           port = 8321;
         };
         # Enable availability for HA

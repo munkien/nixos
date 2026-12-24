@@ -405,6 +405,7 @@
     # what it did: which home-infra containers ended up on this host.
     containerNames = builtins.attrNames (cfg.virtualisation.quadlet.containers or {});
     leaked = builtins.filter (s: builtins.elem s serverOnlyContainers) containerNames;
+    homeassistantContainer = cfg.virtualisation.quadlet.containers.homeassistant or null;
   in [
     (assertTrue "no-home-infra-on-desktop-${hostName}" (
         cfg.my.desktop.enable -> leaked == []
@@ -418,6 +419,45 @@
       ) ''
         zigbee2mqtt is enabled without a local mosquitto broker. Either enable the
         broker or point zigbee2mqtt at a remote one.
+      '')
+
+    (assertTrue "paseo-loopback-${hostName}" (
+        !cfg.my.user.paseo.enable
+        || (lib.hasPrefix "127.0.0.1:" cfg.my.user.paseo.listen
+          && !(builtins.elem 6767 cfg.networking.firewall.allowedTCPPorts))
+      ) ''
+        Paseo has no password, so it must bind loopback only and must not be
+        opened in the firewall. The current listen address is
+        "${cfg.my.user.paseo.listen}". Use the Paseo relay or an SSH tunnel
+        for remote access, or add authentication before exposing it.
+      '')
+
+    (assertTrue "zigbee2mqtt-frontend-loopback-${hostName}" (
+        !(cfg.services.zigbee2mqtt.enable or false)
+        || (cfg.services.zigbee2mqtt.settings.frontend.host or null) == "127.0.0.1"
+      ) ''
+        Zigbee2MQTT's frontend can control devices and save JS converters, and
+        has no auth_token; it must bind loopback and be proxied behind Authelia.
+      '')
+
+    (assertTrue "homeassistant-not-privileged-${hostName}" (
+        homeassistantContainer
+        == null
+        || (!(builtins.elem "--privileged" (homeassistantContainer.containerConfig.podmanArgs or []))
+          && !(lib.any (v: lib.hasInfix "/run/dbus" v) (homeassistantContainer.containerConfig.volumes or [])))
+      ) ''
+        Home Assistant must not run --privileged or mount the host D-Bus
+        socket; a compromised integration could otherwise escape to root.
+      '')
+
+    (assertTrue "caddy-admin-socket-${hostName}" (
+        !(cfg.services.caddy.enable or false)
+        || (lib.hasInfix "admin unix//run/caddy/admin.sock" cfg.services.caddy.globalConfig
+          && (cfg.systemd.services.caddy.serviceConfig.RuntimeDirectory or null) == "caddy")
+      ) ''
+        Caddy's admin API must listen on the 0600 unix socket, not localhost:2019,
+        so other local processes and host-network containers cannot rewrite the
+        proxy or read the Cloudflare token.
       '')
   ];
 

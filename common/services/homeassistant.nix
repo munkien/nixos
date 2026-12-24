@@ -150,14 +150,16 @@ in {
         "/var/lib/homeassistant:/config"
         "${hassYaml}:/config/configuration.yaml:ro"
         "/etc/localtime:/etc/localtime:ro"
-        "/run/dbus:/run/dbus:ro"
       ];
 
       # Was arion's `network_mode = "host"`; quadlet expresses it as the `host`
       # network. Same semantics: the container shares the host netns.
       networks = ["host"];
-      # Was arion's `privileged = true`; podman flag, no quadlet option.
-      podmanArgs = ["--privileged"];
+      # No --privileged and no host D-Bus: HA only needs raw/net-admin for
+      # discovery and ICMP ping, and there is no Bluetooth or USB passthrough
+      # on this host. A compromised HA integration must not be able to mount
+      # the host disk or talk to systemd over D-Bus.
+      addCapabilities = ["NET_ADMIN" "NET_RAW"];
     };
     after = ["mosquitto.service"];
   };

@@ -67,8 +67,8 @@ in {
 that becomes a `[Container]` key goes in `containerConfig`; `serviceConfig`,
 `unitConfig` and `autoStart` stay outside it.
 
-`podmanArgs` has no typed equivalent for a few flags — `--privileged` in
-particular is passed as `podmanArgs = [ "--privileged" ]`.
+`podmanArgs` is kept for flags quadlet-nix has no typed option for; no
+home-infra container uses `--privileged`.
 
 ## Shared container defaults
 
@@ -130,7 +130,7 @@ tool that exists in the image:
 | Unit | File | Network | Notes |
 |------|------|---------|-------|
 | `frigate` | `common/services/frigate.nix` | `internal_net` | pinned `0.18.4`; not privileged: `CAP_PERFMON` only, `/dev/dri/renderD128` passthrough, container-private 1 GB shm, ports published on loopback, config bind-mounted from the store, no host D-Bus or host network |
-| `homeassistant` | `common/services/homeassistant.nix` | `host` | pinned `2026.12.3`; still `--privileged`, dbus socket (see security review M4) |
+| `homeassistant` | `common/services/homeassistant.nix` | `host` | pinned `2026.12.3`; not privileged, no host D-Bus, only `CAP_NET_ADMIN` + `CAP_NET_RAW` |
 | `authelia` | `common/services/authelia.nix` | bridged | pinned `4.39.28`; publishes 9091 on loopback; secrets as `environmentFiles` |
 | `omada` | `common/services/omada.nix` | `host` | pinned `6.2.14.11`; `stopTimeout = 60` |
 | `matterjs-server` | `common/services/matterjs-server.nix` | `host` | pinned `1.6.2`; mounts `/var/lib/matterjs` (preserved) as `/data` |

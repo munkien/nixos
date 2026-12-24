@@ -94,9 +94,8 @@ jobs:
 
   # Advance `deploy` to this commit. Only for main, only when every job above
   # succeeded, and only as a fast-forward. A manual dispatch on main counts as
-  # well: that is how a lock update merged by automerge-flake-update.yml gets
-  # promoted (a merge made with GITHUB_TOKEN triggers no push event), and it
-  # lets a promotion be retried by hand.
+  # well, so a promotion can be retried by hand or done for a commit that
+  # already landed without a push event.
   promote:
     needs: [flake-check, build-servers]
     if: >-

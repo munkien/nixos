@@ -366,7 +366,7 @@ push to main ──► CI "Fleet checks" ──► promote: fast-forward deploy 
 
 1. A push to `main` runs `.github/workflows/checks.yml`: `nix flake check` (lint hooks, `check-flake-file`, every fleet assertion, evaluation of every host) plus a real build of every host with `my.role == "server"`. The server list is derived from the flake. Desktops are only evaluated, because their closure does not fit on a hosted runner.
 2. Only when all of that passes does the `promote` job fast-forward `deploy` to that commit. It never rewinds or rewrites `deploy`.
-3. comin on each host picks the new `deploy` commit up and switches to it, but only if the commit is signed by the owner's SSH key in `keys/allowed_signers` (`services.comin.sshAllowedSignersPath`). comin's implicit `testing-<hostname>` branch is disabled, so the only ref it follows is `deploy`. Only the last commit needs to be signed; a GitHub web-flow merge or unsigned bot commit is rejected.
+3. comin on each host picks the new `deploy` commit up and switches to it, but only if the commit is signed by a key in `keys/allowed_signers` (`services.comin.sshAllowedSignersPath`: the owner's SSH key or the AI signing key). comin's implicit `testing-<hostname>` branch is disabled, so the only ref it follows is `deploy`. Only the last commit needs to be signed; a GitHub web-flow merge or unsigned bot commit is rejected.
 
 ```bash
 just deploy   # rekey, commit the rekeyed secrets, nix flake check, confirm, git push origin main
@@ -376,7 +376,7 @@ just deploy   # rekey, commit the rekeyed secrets, nix flake check, confirm, git
 
 There is no central push tool and no staging environment; a red commit on `main` stays on `main` and never reaches a host. What CI cannot catch is a configuration that builds but misbehaves at runtime. Automatic rollback is disabled (see `modules/nixos/boot.nix`); if a generation is bad, roll back manually by selecting an older generation from the systemd-boot menu on the host.
 
-Third-party actions in the workflows are pinned to commit SHAs, because a job there can write to `deploy`; `.github/dependabot.yml` proposes the bumps weekly. The nightly lock update (`.github/workflows/main.yml`) opens or refreshes a pull request from `automation/flake-update` and dispatches Fleet checks on it. When that run is green, `.github/workflows/automerge-flake-update.yml` merges the pull request and dispatches Fleet checks on `main`, which promotes the update to `deploy`; a red run leaves the pull request open for you.
+Third-party actions in the workflows are pinned to commit SHAs, because a job there can write to `deploy`; `.github/dependabot.yml` proposes the bumps weekly. The nightly lock update (`.github/workflows/main.yml`) opens or refreshes a pull request from `automation/flake-update` and dispatches Fleet checks on it. A green run leaves it open for you to merge on `main` with a signed commit (comin rejects GitHub's unsigned web-flow merge commits); the push then runs Fleet checks on `main` and promotes the update to `deploy`.
 
 The gate is not yet enforced on GitHub's side: no rule stops a direct push to `deploy`, and `main` has no required status checks. See [`docs/manual-steps.md`](docs/manual-steps.md).
 

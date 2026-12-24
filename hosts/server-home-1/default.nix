@@ -45,18 +45,12 @@
     # Run the Paseo daemon as a user service (defined in modules/home/paseo.nix).
     # The server is headless, so no login session opens at boot; linger below
     # starts the user manager at boot and keeps it running without a login.
-    # Bind to all interfaces so LAN/Tailscale clients can reach it directly.
-    # my.services.paseo.ports below opens 6767 on every interface, i.e. the
-    # whole LAN (a deliberate choice, 2026-12-23). The Host allowlist only
-    # rejects unexpected names; it is not authentication.
+    # Loopback only, with no firewall opening: the daemon has no password, so
+    # anything that can reach the port can run agents as munkien. Remote clients
+    # go through the Paseo relay or an SSH tunnel.
     user.paseo = {
       enable = true;
-      listen = "0.0.0.0:6767";
-      hostnames = [
-        "server-home-1"
-        "server-home-1.local"
-        "server-home-1.home.arpa"
-      ];
+      listen = "127.0.0.1:6767";
     };
 
     # How each service is reachable. This is the single place exposure is
@@ -93,11 +87,16 @@
         forwardAuth = false;
       };
 
+      # Zigbee2MQTT's frontend binds to loopback and is proxied by Caddy behind
+      # Authelia, instead of being an unauthenticated LAN port.
+      zigbee2mqtt = {
+        hostname = "z2m.munkie.dk";
+        proxyPort = 8321;
+      };
+
       # --- LAN only (direct firewall openings) ---
-      paseo.ports = [6767];
       gatus.ports = [8080];
       mosquitto.ports = [1883];
-      zigbee2mqtt.ports = [8321];
       # matterjs-server is NOT declared here: it runs with network_mode = "host"
       # and currently opens no firewall ports. Adding them would change
       # reachability on a running host, and the exact ports Matter commissioning

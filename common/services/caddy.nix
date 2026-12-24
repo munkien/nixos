@@ -10,10 +10,18 @@
     # {env.…} is resolved at runtime. {$…} is substituted when the Caddyfile is
     # adapted, which writes the token in plaintext into Caddy's autosave.json
     # under the (now persisted) data directory.
+    #
+    # Keep the admin API off the TCP stack: on the default localhost:2019 any
+    # local process (or a container sharing the host netns) could POST /load,
+    # strip forward_auth, or read the Cloudflare token via {env.*}.
     globalConfig = ''
+      admin unix//run/caddy/admin.sock|0600
       acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
     '';
   };
+
+  # Directory for the 0600 admin socket; owned by caddy, removed when stopped.
+  systemd.services.caddy.serviceConfig.RuntimeDirectory = "caddy";
 
   # Caddy keeps its ACME account and issued certificates here. On a tmpfs root
   # they were thrown away on every boot and re-issued, which runs into Let's
