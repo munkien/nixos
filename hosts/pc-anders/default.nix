@@ -65,6 +65,10 @@
   virtualisation.docker.enable = true;
   virtualisation.libvirtd.enable = true;
 
+  # Needed by Claude Desktop's Cowork VM; kept off the shared user profile so
+  # the server does not grant it.
+  users.users.munkien.extraGroups = ["kvm"];
+
   # Both keep their state under /var/lib, which is the 4G tmpfs root here:
   # pulled images and VM definitions disappeared on every reboot, and one large
   # `docker pull` could fill `/` and take the session down with it.

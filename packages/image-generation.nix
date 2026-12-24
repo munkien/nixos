@@ -108,6 +108,9 @@
       prog_args+=("--data-dir" "$link_dir")
     fi
 
+    # Forge treats an explicit server name as non-local and disables extension
+    # install/update unless --enable-insecure-extension-access is also passed.
+    prog_args+=("--server-name" "127.0.0.1")
     prog_args+=("--gradio-allowed-path" "${forgeSource}")
 
     export LD_LIBRARY_PATH="${forgeTorchSonameLibs}:/run/opengl-driver/lib:/run/opengl-driver-32/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}:${pkgs.lib.makeLibraryPath [pkgs.python312]}"
@@ -233,7 +236,7 @@
       ];
   };
   comfyuiDesktop = pkgs.writeShellScriptBin "comfyui-desktop" ''
-    exec ${comfyuiDesktopUnwrapped}/bin/comfyui-desktop --no-sandbox "$@"
+    exec ${comfyuiDesktopUnwrapped}/bin/comfyui-desktop "$@"
   '';
 
   # ---------------------------------------------------------------------------

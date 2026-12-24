@@ -103,7 +103,7 @@ in {
       # Have you added it to git?".
       rekeyFile = ../../secrets/services/proton-wg.age;
       mode = "0400";
-      owner = torrentUser;
+      # wg-quick reads this as root at boot. Keep the torrent daemon out.
     };
 
     users.users.${torrentUser} = {
@@ -187,6 +187,9 @@ in {
           # also bypasses the 0700 home directory without loosening it.
           ProtectHome = lib.mkForce "tmpfs";
           BindPaths = [cfg.downloadDir];
+          # The Proton WireGuard key lives in /run/agenix and is only for
+          # root's wg-quick, never for the network-facing torrent client.
+          InaccessiblePaths = ["/run/agenix" "/run/agenix.d"];
         };
 
         # The client needs the tunnel up; without it there is nothing to route

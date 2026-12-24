@@ -10,6 +10,9 @@
       systemd-boot = {
         enable = lib.mkDefault pkgs.stdenv.hostPlatform.isx86_64;
         memtest86.enable = lib.mkDefault pkgs.stdenv.hostPlatform.isx86_64;
+        # Editing a boot entry allows init=/bin/sh from the local console.
+        # Rollback only needs selecting an entry from the menu.
+        editor = lib.mkDefault false;
         configurationLimit = 30;
       };
 
@@ -80,7 +83,8 @@
       sysctl = {
         "fs.inotify.max_user_watches" = 524288;
         "vm.panic_on_oom" = 0;
-        "kernel.sysrq" = 1;
+        # Sync, remount-ro and reboot only (128 + 32 + 16), not full SysRq.
+        "kernel.sysrq" = 176;
       };
     };
 

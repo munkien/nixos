@@ -42,7 +42,10 @@ in {
             passwordFile = config.age.secrets.mosquitto-ebusd.path;
             acl = [
               "readwrite ebusd/#"
-              "write homeassistant/#"
+              # Discovery config only, so a compromised bridge cannot publish
+              # arbitrary Home Assistant state or commands.
+              "write homeassistant/+/+/config"
+              "write homeassistant/+/+/+/config"
             ];
           };
 
@@ -50,24 +53,24 @@ in {
             passwordFile = config.age.secrets.mosquitto-zigbee2mqtt.path;
             acl = [
               "readwrite zigbee2mqtt/#"
-              "write homeassistant/#"
+              "write homeassistant/+/+/config"
+              "write homeassistant/+/+/+/config"
               "read homeassistant/status"
             ];
           };
 
           frigate = {
             passwordFile = config.age.secrets.mosquitto-frigate.path;
-            acl = [
-              "readwrite frigate/#"
-              "write homeassistant/#"
-            ];
+            # Frigate publishes no Home Assistant discovery.
+            acl = ["readwrite frigate/#"];
           };
 
           ialarm2mqtt = {
             passwordFile = config.age.secrets.mosquitto-ialarm2mqtt.path;
             acl = [
               "readwrite ialarm/#"
-              "write homeassistant/#"
+              "write homeassistant/+/+/config"
+              "write homeassistant/+/+/+/config"
             ];
           };
         };

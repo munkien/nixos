@@ -39,7 +39,6 @@
     role = "server";
     desktop.enable = false;
     gaming.enable = false;
-    containers.user = "munkien";
     flakeDir = "/home/munkien/nixos";
 
     # Run the Paseo daemon as a user service (defined in modules/home/paseo.nix).
@@ -59,8 +58,8 @@
     # Every service this host imports is accounted for below, or noted as
     # deliberately absent, so that "is it here?" has one answer:
     #
-    #   caddy, glances   -- their nixpkgs modules set openFirewall = true and
-    #                       own their ports; listing them here would duplicate.
+    #   caddy           -- its nixpkgs module sets openFirewall = true and
+    #                       owns its ports; listing it here would duplicate.
     #   fail2ban, podman  -- open no ports.
     #   ebusd            -- outbound to the adapter, and to mosquitto on localhost.
     #   ialarm2mqtt      -- publishes to mosquitto, exposes nothing.
@@ -101,6 +100,13 @@
         hostname = "z2m.munkie.dk";
         proxyPort = 8321;
         tailnetPort = 18321;
+      };
+
+      # The Glances web UI binds to loopback and is proxied by Caddy behind
+      # Authelia instead of being an unauthenticated LAN port.
+      glances = {
+        hostname = "glances.munkie.dk";
+        proxyPort = 61208;
       };
 
       # --- LAN only (direct firewall openings) ---

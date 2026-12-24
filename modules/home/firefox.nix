@@ -132,6 +132,8 @@ in
         DefaultDownloadDirectory = "/scratch/download";
 
         ExtensionSettings = {
+          # Only the extensions explicitly listed below may be installed.
+          "*" = {installation_mode = "blocked";};
           "plasma-browser-integration@kde.org" = amo "plasma-integration";
           "sponsorBlocker@ajay.app" = amo "sponsorblock";
           "dearrow@ajay.app" = amo "dearrow";

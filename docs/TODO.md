@@ -12,11 +12,10 @@ an empty one, because it sends the next reader at files that no longer exist.
   the container, so nothing was changed. Decide whether it should be reachable,
   then declare it under `my.services` like the others.
 
-- **`my.services` vs `openFirewall`.** `caddy` and `glances` set
-  `openFirewall = true` in their nixpkgs modules and therefore own their ports
-  outside `my.services`. That is recorded in `hosts/server-home-1/default.nix`,
-  but if the split ever causes confusion, pin the ports explicitly there and
-  turn `openFirewall` off.
+- **`my.services` vs `openFirewall`.** `caddy` sets `openFirewall = true` in
+  its nixpkgs module and therefore owns its ports outside `my.services`. That
+  is recorded in `hosts/server-home-1/default.nix`, but if the split ever
+  causes confusion, pin its ports explicitly there and turn `openFirewall` off.
 
 - **Secrets.** `agenix-rekey` is workable but the ergonomics are rough (`just
   deploy` rekeys everything). A secrets manager (Vault, SOPS, or agenix with

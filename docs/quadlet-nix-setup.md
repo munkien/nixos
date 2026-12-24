@@ -26,8 +26,9 @@ and enables podman as a consequence (`mkIf (cfg.enable || anyObjectsDeclared)`).
 These podman-level settings are *not* provided by quadlet-nix and live in
 `common/services/podman.nix` instead:
 
-- `virtualisation.podman.dockerSocket.enable`
-- adding `my.containers.user` to the `podman` / `docker` groups
+- `virtualisation.podman.dockerSocket.enable` (off by default; the rootful
+  socket is root-equivalent)
+- adding `my.containers.user` to the `podman` group
 - preserving `/var/lib/containers` (images/layers are state, not config)
 
 Podman auto-update is provided by `virtualisation.quadlet.autoUpdate` but is

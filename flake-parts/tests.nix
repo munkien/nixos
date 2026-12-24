@@ -169,6 +169,26 @@
       tmpfs root requires users.mutableUsers = false. With mutable users, password
       and group changes are written to the ephemeral /etc and are lost on reboot.
     '')
+
+    (assertTrue "systemd-boot-editor-disabled-${hostName}" (cfg.boot.loader.systemd-boot.editor == false) ''
+      systemd-boot editing must stay disabled: it lets anyone at the console
+      boot with init=/bin/sh.
+    '')
+
+    (assertTrue "sysrq-restricted-${hostName}" (builtins.elem cfg.boot.kernel.sysctl."kernel.sysrq" [0 176]) ''
+      kernel.sysrq should be restricted to sync/remount-ro/reboot (176) or 0,
+      not left at 1.
+    '')
+
+    (assertTrue "nix-trusted-users-root-only-${hostName}" (lib.all (u: u == "root") cfg.nix.settings.trusted-users) ''
+      Only root may be a Nix trusted-user; @wheel can override sandbox and
+      substituter settings, which is root-equivalent.
+    '')
+
+    (assertTrue "tailscale0-not-trusted-${hostName}" (!(builtins.elem "tailscale0" cfg.networking.firewall.trustedInterfaces)) ''
+      tailscale0 must not be a trusted interface; open only the ports that
+      should be reachable over the tailnet (including my.services tailnetPorts).
+    '')
   ];
 
   # ---------------------------------------------------------------------------
@@ -582,8 +602,7 @@
       uncoveredTailnet = builtins.filter (u: !(builtins.elem u tailnetUrls)) expectedTailnet;
 
       requiredExtras =
-        lib.optional (cfg.services.ebusd.enable or false) "tcp://127.0.0.1:${toString cfg.services.ebusd.port}"
-        ++ lib.optional (cfg.services.glances.enable or false) "tcp://127.0.0.1:${toString cfg.services.glances.port}";
+        lib.optional (cfg.services.ebusd.enable or false) "tcp://127.0.0.1:${toString cfg.services.ebusd.port}";
       missingExtras = builtins.filter (u: !(builtins.elem u localUrls)) requiredExtras;
     in [
       (assertTrue "gatus-monitors-exposed-services-${hostName}" (uncoveredServices == []) ''

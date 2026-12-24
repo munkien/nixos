@@ -77,8 +77,7 @@
           challenge, so it keeps working when those are broken.
 
           There is NO Authelia in front of it: being a member of the tailnet
-          is the access control. The port is not opened in the firewall; it is
-          reachable over Tailscale only because tailscale0 is a trusted interface.
+          is the access control. The port is opened on tailscale0 only.
         '';
       };
 
@@ -193,11 +192,13 @@ in {
         '';
       };
 
-    networking.firewall.allowedTCPPorts =
-      lib.concatMap (s: s.ports) (lib.attrValues cfg);
+    networking.firewall = {
+      allowedTCPPorts = lib.concatMap (s: s.ports) (lib.attrValues cfg);
+      allowedUDPPorts = lib.concatMap (s: s.udpPorts) (lib.attrValues cfg);
 
-    networking.firewall.allowedUDPPorts =
-      lib.concatMap (s: s.udpPorts) (lib.attrValues cfg);
+      # Tailnet-only Caddy listeners do not get a global firewall opening.
+      interfaces.tailscale0.allowedTCPPorts = tailnetPorts;
+    };
 
     # tailscaled hands certificates for its own name only to root and to this
     # user. Caddy asks for one by itself for any *.ts.net site.

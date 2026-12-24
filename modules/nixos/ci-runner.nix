@@ -23,8 +23,20 @@
 }: let
   cfg = config.my.ciRunner;
   user = "ci-runner";
+  # The mint unit holds the organisation token; give it its own UID so a QEMU
+  # guest escape as `ci-runner` cannot read its credentials.
+  mintUser = "ci-runner-mint";
+  mintGroup = "ci-runner-mint";
   runDir = "/run/ci-runner";
   baseImage = "${cfg.stateDir}/image/base.qcow2";
+
+  ubuntuCloudKeyring =
+    pkgs.runCommand "ubuntu-cloud-image-keyring.gpg" {
+      nativeBuildInputs = [pkgs.gnupg];
+    } ''
+      export GNUPGHOME=$(mktemp -d)
+      gpg --batch --dearmor -o "$out" ${../../keys/ubuntu-cloud-image-signing-key.asc}
+    '';
   slots = map toString (lib.range 1 cfg.count);
   mac = "52:54:00:12:34:56"; # The same in every VM: they never share a network.
 
@@ -80,13 +92,17 @@
     apt-get update -q
     apt-get -y -q upgrade
     apt-get -y -q install build-essential ca-certificates curl docker.io gh git \
-      git-lfs jq python3 python3-venv rsync unzip xz-utils zip
-    curl -fsSL -o /tmp/chrome.deb \
-      https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-    chmod 644 /tmp/chrome.deb
+      git-lfs gnupg jq python3 python3-venv rsync unzip xz-utils zip
+
+    # Chrome from Google's signed apt repository, with a pinned key.
+    install -d -m 0755 /etc/apt/keyrings
+    gpg --batch --yes --dearmor -o /etc/apt/keyrings/google-chrome.gpg \
+      /opt/ci/google-linux-signing-key.asc
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+      > /etc/apt/sources.list.d/google-chrome.list
+    apt-get update -q
     # Also brings the system libraries Playwright's Chromium needs.
-    apt-get -y -q install /tmp/chrome.deb
-    rm /tmp/chrome.deb
+    apt-get -y -q install google-chrome-stable
 
     # The docker group is root in the guest. The VM is the boundary, not the user.
     useradd -m -s /bin/bash -G docker runner
@@ -152,6 +168,8 @@
           (file "/opt/ci/drain" "0755" guestDrain)
           (file "/opt/ci/provision" "0755" guestProvision)
           (file "/opt/ci/image" "0755" guestImage)
+          (file "/opt/ci/google-linux-signing-key.asc" "0644"
+            (builtins.readFile ../../keys/google-linux-signing-key.asc))
           (file "/etc/systemd/system/ci-job.service" "0644" guestUnit)
         ];
         runcmd = ["/opt/ci/image"];
@@ -221,15 +239,27 @@
           -H 'Content-Type: application/json' "$@"
       }
       register() {
-        local group body
+        local group body out
         # No fallback to the Default group: that one is open to every repository.
+        # Refuse groups that are visible beyond the selected repositories.
         group="$(api "${cfg.apiUrl}/orgs/${cfg.organization}/actions/runner-groups?per_page=100" \
-          | jq -er --arg g ${lib.escapeShellArg cfg.group} '.runner_groups[] | select(.name == $g) | .id')" || return 1
+          | jq -er --arg g ${lib.escapeShellArg cfg.group} '
+            .runner_groups[]
+            | select(.name == $g
+                and .visibility == "selected"
+                and .allows_public_repositories == false)
+            | .id')" || {
+          echo "Runner group '${cfg.group}' is missing, allows public repos, or is not limited to selected repositories" >&2
+          return 1
+        }
         body="$(jq -cn --argjson g "$group" --arg n "${config.networking.hostName}-$slot-$(date +%s)" \
           --argjson l ${lib.escapeShellArg (builtins.toJSON cfg.labels)} \
           '{name: $n, runner_group_id: $g, labels: $l, work_folder: "../work"}')"
+        out="${runDir}/$slot/jitconfig"
         api -X POST -d "$body" "${cfg.apiUrl}/orgs/${cfg.organization}/actions/runners/generate-jitconfig" \
-          | jq -er .encoded_jit_config > "${runDir}/$slot/jitconfig"
+          | jq -er .encoded_jit_config > "$out.new"
+        chmod 0640 "$out.new"
+        mv -f "$out.new" "$out"
       }
       # Retries here: a failed dependency would leave ci-runner@ down for good.
       until register; do
@@ -258,14 +288,17 @@
 
   buildImage = pkgs.writeShellApplication {
     name = "ci-runner-image";
-    runtimeInputs = with pkgs; [qemu_kvm curl coreutils gnugrep];
+    runtimeInputs = with pkgs; [qemu_kvm curl coreutils gnugrep gnupg];
     text = ''
       cd ${cfg.stateDir}/image
-      rm -f new.qcow2 console.log
+      rm -f new.qcow2 console.log SHA256SUMS SHA256SUMS.gpg
       name=noble-server-cloudimg-amd64.img
       url=https://cloud-images.ubuntu.com/noble/current
       curl -fsS --retry 3 -o new.qcow2 "$url/$name"
-      sum="$(curl -fsS --retry 3 "$url/SHA256SUMS" | grep -F "*$name" | cut -d' ' -f1)"
+      curl -fsS --retry 3 -o SHA256SUMS "$url/SHA256SUMS"
+      curl -fsS --retry 3 -o SHA256SUMS.gpg "$url/SHA256SUMS.gpg"
+      gpgv --keyring ${ubuntuCloudKeyring} SHA256SUMS.gpg SHA256SUMS
+      sum="$(grep -F "*$name" SHA256SUMS | cut -d' ' -f1)"
       echo "$sum  new.qcow2" | sha256sum -c -
       qemu-img resize -q new.qcow2 ${toString cfg.diskGiB}G
       ${qemu} ${disk "new.qcow2"} \
@@ -527,11 +560,22 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    users.users.${user} = {
-      isSystemUser = true;
-      group = user;
+    users = {
+      users = {
+        ${user} = {
+          isSystemUser = true;
+          group = user;
+        };
+        ${mintUser} = {
+          isSystemUser = true;
+          group = mintGroup;
+        };
+      };
+      groups = {
+        ${user} = {};
+        ${mintGroup} = {};
+      };
     };
-    users.groups.${user} = {};
 
     environment.systemPackages = [control];
 
@@ -553,7 +597,9 @@ in {
           "d ${runDir} 0750 root ${user} -"
         ]
         ++ lib.concatMap (n: [
-          "d ${runDir}/${n} 0700 ${user} ${user} -"
+          # Mint owns the slot (writes jitconfig); the VM's user group can
+          # read the registration and create the QEMU monitor socket.
+          "d ${runDir}/${n} 2770 ${mintUser} ${user} -"
         ])
         slots;
 
@@ -606,8 +652,9 @@ in {
             // {
               Type = "oneshot";
               ExecStart = "${lib.getExe mint} %i";
-              User = user;
-              Group = user;
+              User = mintUser;
+              Group = mintGroup;
+              SupplementaryGroups = [user];
               LoadCredential = ["token:${toString cfg.tokenFile}"];
               ReadWritePaths = ["${runDir}/%i"];
               TimeoutStartSec = "infinity";

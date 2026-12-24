@@ -9,7 +9,10 @@
     enable = lib.mkDefault true;
     useRoutingFeatures = "client";
     authKeyFile = config.age.secrets.tailscale-authkey.path;
-    extraUpFlags = ["--ssh" "--accept-dns=true"];
+    # Normal sshd handles SSH; Tailscale SSH bypasses it and authorises from
+    # the tailnet ACL alone. Set --ssh=false to converge nodes that had it on.
+    extraUpFlags = ["--accept-dns=true"];
+    extraSetFlags = ["--ssh=false"];
   };
 
   age.secrets.tailscale-authkey = {
@@ -18,7 +21,8 @@
   };
 
   networking.firewall = {
-    trustedInterfaces = ["tailscale0"];
+    # tailscale0 is not trusted: tailnet exposure is port-scoped through
+    # my.services (tailnetPort) and normal allowed ports, just like LAN.
     allowedUDPPorts = [config.services.tailscale.port];
   };
 }

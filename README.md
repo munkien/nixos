@@ -100,7 +100,7 @@ Everything else is opt-in per host:
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
 | Image generation UIs (ComfyUI Desktop + Forge WebUI, user-scoped) | `my.user.imageGeneration.enable` |
-| Container access for a user | `my.containers.user = "<name>"` |
+| Podman group access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
 | Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |
 | Graphical autostart (user-scoped) | `my.user.autostart = [ ... ]` |
@@ -234,7 +234,7 @@ The global rules in `modules/nixos/preservation.nix` preserve essential system s
 
 ## 3. Storage Topology & Bcachefs Multi-Tiering
 
-All machines use `bcachefs`, the next-generation Linux copy-on-write filesystem. It provides built-in encryption, compression, multi-device tiering, and low-overhead subvolumes (simulated via bind mounts).
+All machines use `bcachefs`, the next-generation Linux copy-on-write filesystem. It supports built-in encryption (not enabled on the current pools), compression, multi-device tiering, and low-overhead subvolumes (simulated via bind mounts).
 
 ### PC-Anders (Multi-Tier Workstation)
 The workstation `pc-anders` leverages a heterogeneous physical storage pool composed of NVMe SSDs, SATA SSDs, and HDDs. The layout is mapped in `hosts/pc-anders/filesystem.nix`:

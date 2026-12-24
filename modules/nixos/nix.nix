@@ -34,7 +34,9 @@
       max-jobs = "auto";
       cores = 0;
       download-attempts = 5;
-      trusted-users = ["root" "@wheel"];
+      # Only root is trusted: a trusted user can override sandbox and
+      # substituter settings, which is equivalent to root on the Nix store.
+      trusted-users = ["root"];
       connect-timeout = 5;
       fallback = true;
       warn-dirty = false;

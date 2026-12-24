@@ -66,30 +66,20 @@
     (lib.filterAttrs (_: s: s.tailnetPort != null) services);
 
   # Native services that listen locally but are not declared in my.services:
-  # ebusd opens its command port on loopback, and glances owns its port via
-  # openFirewall instead of my.services. Both ports come from their NixOS
-  # options, not from a guessed literal.
+  # ebusd opens its command port on loopback. The port comes from its NixOS
+  # option, not from a guessed literal.
   #
   # matterjs-server is not listed: it runs on host networking, its listening
   # ports are not verified in this repo, and docs/TODO.md deliberately leaves
   # its exposure undecided.
-  extraEndpoints =
-    lib.optional config.services.ebusd.enable {
-      name = "ebusd";
-      inherit alerts;
-      group = "Local";
-      url = "tcp://127.0.0.1:${toString config.services.ebusd.port}";
-      interval = "1m";
-      conditions = ["[CONNECTED] == true"];
-    }
-    ++ lib.optional (config.services.glances.enable or false) {
-      name = "glances";
-      inherit alerts;
-      group = "Local";
-      url = "tcp://127.0.0.1:${toString config.services.glances.port}";
-      interval = "1m";
-      conditions = ["[CONNECTED] == true"];
-    };
+  extraEndpoints = lib.optional config.services.ebusd.enable {
+    name = "ebusd";
+    inherit alerts;
+    group = "Local";
+    url = "tcp://127.0.0.1:${toString config.services.ebusd.port}";
+    interval = "1m";
+    conditions = ["[CONNECTED] == true"];
+  };
 
   vhosts = lib.filter (h: h != null) (lib.mapAttrsToList (_: s: s.hostname) services);
 in {

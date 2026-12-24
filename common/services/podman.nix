@@ -22,9 +22,10 @@ in {
 
       podman = {
         enable = true;
-        # Podman's docker-compatible socket. Used by tooling (and by arion
-        # before the quadlet migration) that speaks the Docker API.
-        dockerSocket.enable = true;
+        # The Podman API socket is rootful (root-equivalent); keep no
+        # docker-compatible symlink and grant group access only on hosts that
+        # explicitly declare `my.containers.user`.
+        dockerSocket.enable = false;
       };
     };
 
@@ -36,7 +37,7 @@ in {
     # Deliberately keyed off `my.containers.user` rather than a hardcoded name:
     # a host with no interactive account (e.g. a kiosk) must still evaluate.
     users.extraUsers = lib.optionalAttrs (cfg.user != null) {
-      ${cfg.user}.extraGroups = ["podman" "docker"];
+      ${cfg.user}.extraGroups = ["podman"];
     };
 
     # Container images and layers are state, not configuration. Without this

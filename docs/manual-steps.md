@@ -46,8 +46,8 @@ old records stay cached for up to two hours).
 ## 1. Turn on Gatus alerts (ntfy)
 
 **Why.** Gatus on server-home-1 watches every service declared in
-`my.services` (plus ebusd and glances, which listen locally without being
-declared there), but tells nobody when one fails. Alerting is written and
+`my.services` (plus ebusd, which listens locally without being declared
+there), but tells nobody when one fails. Alerting is written and
 switched off (`my.gatus.ntfy.enable`, `common/services/gatus.nix`) because it
 needs a secret that does not exist yet. The topic name is the only thing
 protecting an ntfy.sh topic, so it is the secret.
@@ -423,3 +423,32 @@ rather than expecting every historical extent to change instantly.
 **Worked when.** The infrastructure unit is clean (no failed status) and
 `bcachefs fs usage -f replicas` shows the expected replica counts for both
 metadata and data on each pool.
+
+## 10. Finish the security-hardening rollout
+
+**Why.** A few hardening changes depend on actions outside the repository.
+
+**Do.**
+
+1. Add an A record for `glances` on `munkie.dk` pointing at the same address
+   as the other service names (`100.81.27.11` for Tailscale, or
+   `192.168.88.186` for LAN only), with Proxy status **DNS only**. Glances is
+   now loopback-only behind Caddy and Authelia.
+2. In GitHub organisation settings, confirm the runner group `lokal` has
+   **Repository access: Selected repositories** and **Allow public repositories:
+   off**. The mint unit now refuses to register if either is not true.
+3. After the next deploy, check that normal SSH still works over Tailscale
+   (Tailscale SSH is disabled; `sshd` handles it) and that the CI slot
+   directories are owned by `ci-runner-mint` with group `ci-runner`:
+
+   ```bash
+   stat -c '%U:%G %a %n' /run/ci-runner/1
+   ```
+
+4. On the next CI image rebuild, confirm the new base image passed the Ubuntu
+   `SHA256SUMS.gpg` check and that Chrome installed from Google's apt repo
+   (the build log shows no `curl ... chrome.deb`).
+
+**Worked when.** `https://glances.munkie.dk` reaches Authelia, the runner
+registers successfully, SSH works over the tailnet hostname, and a job runs
+in a freshly rebuilt base image.
