@@ -226,37 +226,51 @@ require pull requests for every change unless `just deploy`, which pushes to
 and after the next ordinary push to `main` the `promote` job is still green and
 `git ls-remote origin main deploy` shows the same commit for both.
 
-## 5. Decide what to do about the Zigbee network key
+## 5. Turn on the pinned Zigbee network identity (requires re-pairing)
 
-**Why.** The Zigbee network key is not pinned. On server-home-1,
-`/var/lib/zigbee2mqtt/configuration.yaml` has `advanced: {}` with no
-`network_key`, and NixOS rewrites that file from the Nix settings
-(`common/services/zigbee2mqtt.nix`) at every start, so a generated key can
-never be persisted there. The network therefore runs on Zigbee2MQTT's default
-key rather than one of its own.
+**Why.** The Zigbee network key is not pinned yet: on server-home-1,
+`/var/lib/zigbee2mqtt/configuration.yaml` has no `network_key`, and NixOS
+rewrites that file from the Nix settings (`common/services/zigbee2mqtt.nix`)
+at every start, so the network runs on Zigbee2MQTT's built-in default key.
+`my.zigbee2mqtt.pinNetwork` is prepared but off by default. Turning it on
+changes the network key, so every Zigbee device has to be re-paired.
 
-**This is a decision, not a quick fix.** Changing the key means re-pairing
-every Zigbee device. The options:
+**Do.**
 
-- Leave it, and accept that the key protecting the Zigbee network is not a
-  secret of this fleet.
-- Pin a new key and re-pair everything: add `network_key` (and `pan_id`,
-  `ext_pan_id`, so the network identity is declared as well) to the existing
-  secrets file (`agenix edit secrets/services/zigbee2mqtt-secrets.age`, a YAML
-  file that already holds `mqtt_password`) and reference them from
-  `services.zigbee2mqtt.settings.advanced` the way `mqtt.password` is
-  referenced today:
+1. Take a copy of `/var/lib/zigbee2mqtt` on server-home-1 first.
+2. Generate 16 random bytes as a YAML list and add it to the secrets file
+   (`agenix edit secrets/services/zigbee2mqtt-secrets.age`, next to
+   `mqtt_password`):
 
-  ```nix
-  advanced.network_key = "!${config.age.secrets.zigbee2mqtt-secrets.path} network_key";
-  ```
+   ```bash
+   python3 -c 'import secrets; print([secrets.randbelow(256) for _ in range(16)])'
+   ```
 
-  The same `!<file> <key>` form for `pan_id` and `ext_pan_id` has not been
-  tested here.
+   ```yaml
+   network_key: [1, 2, ...]   # the 16 numbers from the command
+   ```
 
-**Worked when** (if pinned): after a restart, Zigbee2MQTT's log shows it
-forming the network with the configured key and re-paired devices report in.
-Take a copy of `/var/lib/zigbee2mqtt` first.
+   Zigbee2MQTT only resolves the `!<file> <key>` form for `network_key`; it
+   rejects it for `pan_id`/`ext_pan_id`. Those two are not secret (they are
+   broadcast in beacons), so they are Nix options on the same setting.
+3. In `hosts/server-home-1/default.nix`, turn it on (and optionally change
+   the PAN IDs to a fresh identity; the defaults are Zigbee2MQTT's own):
+
+   ```nix
+   my.zigbee2mqtt.pinNetwork = {
+     enable = true;
+     # panId = 4660;                                   # 0x1234, decimal
+     # extPanId = [1 2 3 4 5 6 7 8];
+   };
+   ```
+
+   Then rekey, commit the secret and the host change, and `just deploy`.
+
+4. Re-pair the devices. If old pairings survive, clear the coordinator and
+   re-add them following Zigbee2MQTT's "change network key" instructions.
+
+**Worked when:** after a restart, Zigbee2MQTT's log shows it forming the
+network with the configured key and re-paired devices report in.
 
 ## 6. Check the CI runner after the next `sudo ci-runner on` (pc-anders)
 
