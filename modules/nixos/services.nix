@@ -12,6 +12,17 @@
   # Every port a service binds or publishes on the host; Caddy cannot share one.
   takenPorts = lib.concatMap (s: s.ports ++ lib.optional (s.proxyPort != null) s.proxyPort) (lib.attrValues cfg);
 
+  # Caddy upstream for a service, optionally over HTTPS with certificate
+  # verification disabled (for local UIs that only speak HTTPS with a
+  # self-signed certificate, such as the Omada controller).
+  proxyUpstream = s: "${
+    if s.proxyHttps
+    then "https"
+    else "http"
+  }://127.0.0.1:${toString s.localPort}";
+  proxyTlsBlock = s:
+    lib.optionalString s.proxyHttps " {\n  transport http {\n    tls_insecure_skip_verify\n  }\n}";
+
   # One declaration per service: which ports are directly reachable, and
   # (optionally) which public hostname should reverse-proxy to it.
   serviceType = lib.types.submodule ({config, ...}: {
@@ -53,6 +64,16 @@
           Port the reverse proxy should target, when it differs from the
           service's own port. Used by bridged containers, whose built-in port
           is published to a different host port.
+        '';
+      };
+
+      proxyHttps = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Reverse-proxy to the service over HTTPS instead of HTTP, skipping
+          upstream certificate verification. For local UIs that only offer
+          HTTPS with a self-signed certificate.
         '';
       };
 
@@ -211,7 +232,6 @@ in {
           lib.optionalAttrs (s.hostname != null) {
             ${s.hostname} = {
               extraConfig = let
-                proxyTarget = toString s.localPort;
                 forwardAuth = lib.optionalString s.forwardAuth ''
                   forward_auth 127.0.0.1:${toString autheliaPort} {
                     uri /api/authz/forward-auth
@@ -219,14 +239,14 @@ in {
                   }
                 '';
               in ''
-                ${forwardAuth}reverse_proxy 127.0.0.1:${proxyTarget}
+                ${forwardAuth}reverse_proxy ${proxyUpstream s}${proxyTlsBlock s}
               '';
             };
           }
           // lib.optionalAttrs (s.tailnetPort != null) {
             # No forward_auth; see the tailnetPort option.
             "https://${toString tailnet.hostname}:${toString s.tailnetPort}".extraConfig = ''
-              reverse_proxy 127.0.0.1:${toString s.localPort}
+              reverse_proxy ${proxyUpstream s}${proxyTlsBlock s}
             '';
           }
       )

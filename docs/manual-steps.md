@@ -437,10 +437,11 @@ metadata and data on each pool.
    sudo chown root:root /persist && sudo chmod 0755 /persist
    ```
 
-2. Add an A record for `glances` on `munkie.dk` pointing at the same address
-   as the other service names (`100.81.27.11` for Tailscale, or
-   `192.168.88.186` for LAN only), with Proxy status **DNS only**. Glances is
-   now loopback-only behind Caddy and Authelia.
+2. Add A records on `munkie.dk` for every Caddy hostname: `ha`, `frigate`,
+   `authelia`, `z2m`, `glances`, `gatus`, and `omada`, pointing at
+   `100.81.27.11` (Tailscale) or `192.168.88.186` (LAN only), with Proxy
+   status **DNS only**. Glances, Gatus and Omada are now behind Caddy and
+   Authelia instead of direct firewall ports.
 3. In GitHub organisation settings, confirm the runner group `lokal` has
    **Repository access: Selected repositories** and **Allow public repositories:
    off**. The mint unit now refuses to register if either is not true.

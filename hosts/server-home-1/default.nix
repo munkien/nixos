@@ -109,18 +109,19 @@
         proxyPort = 61208;
       };
 
-      # --- LAN only (direct firewall openings) ---
-      gatus.ports = [8080];
-      mosquitto.ports = [1883];
-      # matterjs-server is NOT declared here: it runs with network_mode = "host"
-      # and currently opens no firewall ports. Adding them would change
-      # reachability on a running host, and the exact ports Matter commissioning
-      # needs (5540 TCP/UDP, mDNS 5353) have not been verified against this
-      # container. Left as-is deliberately rather than guessed at.
+      # Gatus is proxied by Caddy behind Authelia instead of being an open port.
+      gatus = {
+        hostname = "gatus.munkie.dk";
+        proxyPort = 8080;
+      };
+
+      # Omada's web UI is HTTPS-only (self-signed), so proxy over HTTPS. Its
+      # controller/device and guest-portal ports stay direct firewall openings.
       omada = {
+        hostname = "omada.munkie.dk";
+        proxyPort = 8043;
+        proxyHttps = true;
         ports = [
-          8088 # HTTP Web UI
-          8043 # HTTPS Web UI
           8843 # Guest Portal HTTPS
           29811 # Management / Discovery
           29812 # Adoption / Management
@@ -134,6 +135,14 @@
           29810 # Device Discovery
         ];
       };
+
+      # --- direct firewall openings that are not web UIs ---
+      mosquitto.ports = [1883];
+      # matterjs-server is NOT declared here: it runs with network_mode = "host"
+      # and currently opens no firewall ports. Adding them would change
+      # reachability on a running host, and the exact ports Matter commissioning
+      # needs (5540 TCP/UDP, mDNS 5353) have not been verified against this
+      # container. Left as-is deliberately rather than guessed at.
     };
   };
 
