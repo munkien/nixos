@@ -1,0 +1,25 @@
+--- a/internal/handlers/handler_register_webauthn.go
++++ b/internal/handlers/handler_register_webauthn.go
+@@ -102,22 +102,6 @@
+ 	parameters := []protocol.CredentialParameter{
+ 		{
+ 			Type:      protocol.PublicKeyCredentialType,
+-			Algorithm: webauthncose.AlgMLDSA44,
+-		},
+-		{
+-			Type:      protocol.PublicKeyCredentialType,
+-			Algorithm: webauthncose.AlgMLDSA65,
+-		},
+-		{
+-			Type:      protocol.PublicKeyCredentialType,
+-			Algorithm: webauthncose.AlgMLDSA87,
+-		},
+-		{
+-			Type:      protocol.PublicKeyCredentialType,
+-			Algorithm: webauthncose.AlgEdDSA,
+-		},
+-		{
+-			Type:      protocol.PublicKeyCredentialType,
+ 			Algorithm: webauthncose.AlgES256,
+ 		},
+ 		{

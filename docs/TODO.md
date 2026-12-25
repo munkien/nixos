@@ -6,6 +6,12 @@ an empty one, because it sends the next reader at files that no longer exist.
 
 ## Open
 
+- **Authelia WebAuthn patch is temporary.** Authelia is built locally with
+  `packages/authelia-webauthn-algorithms.patch` (ES256 first, no ML-DSA/EdDSA)
+  because Proton Pass 1.46 creates passkeys it cannot sign with
+  (`AuthenticatorError(38)`). Remove the patch and switch back to the
+  digest-pinned upstream image when Proton Pass 1.47.0 is available on AMO.
+
 - **matterjs-server exposure is undeclared.** It runs with
   `network_mode = "host"` and opens no firewall ports. Matter commissioning
   normally needs 5540 (TCP+UDP) and mDNS 5353, but this was not verified against

@@ -726,15 +726,22 @@
     containers = cfg.virtualisation.quadlet.containers or {};
     containerNames = builtins.attrNames containers;
 
+    # A docker-archive built by Nix is content-addressed in /nix/store, so its
+    # exact bytes are already pinned by the store hash (used for the temporary
+    # patched Authelia image).
+    isLocalArchive = image: lib.hasPrefix "docker-archive:" image;
+
     # Podman resolves a short name via search registries, which makes the
     # actual publisher ambiguous. Require registry/repository:tag@sha256:…
     fullyQualified = image:
-      builtins.match "[^/]+\\.[^/]+/.*" image != null;
+      isLocalArchive image
+      || builtins.match "[^/]+\\.[^/]+/.*" image != null;
 
     # Pin both the tag (for humans and predictable upgrade intent) and the
     # manifest-list digest (for exact bytes).
     pinnedWithDigest = image:
-      builtins.match ".*:[^:@/]+@sha256:[0-9a-f]{64}" image != null;
+      isLocalArchive image
+      || builtins.match ".*:[^:@/]+@sha256:[0-9a-f]{64}" image != null;
 
     unqualifiedImages =
       builtins.filter (

@@ -5,6 +5,32 @@
 }: let
   quadlet = import ./quadlet-defaults.nix;
 
+  # Temporary workaround for Proton Pass creating ML-DSA/EdDSA WebAuthn
+  # credentials it cannot sign with (AuthenticatorError(38)). Put ES256 first
+  # in Authelia's hardcoded algorithm list until Proton Pass 1.47.0 ships the
+  # signing fix, then drop the patch and go back to the upstream image.
+  autheliaPatched = pkgs.authelia.overrideAttrs (old: {
+    patches = (old.patches or []) ++ [../../packages/authelia-webauthn-algorithms.patch];
+  });
+
+  autheliaImage = pkgs.dockerTools.buildImage {
+    name = "localhost/authelia-patched";
+    tag = "4.39.28";
+    copyToRoot = pkgs.buildEnv {
+      name = "authelia-root";
+      paths = [autheliaPatched pkgs.cacert pkgs.wget];
+      pathsToLink = ["/bin" "/etc/ssl"];
+    };
+    config = {
+      Entrypoint = ["/bin/authelia"];
+      Cmd = ["--config" "/config/configuration.yml"];
+      Env = [
+        "PATH=/bin"
+        "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+      ];
+    };
+  };
+
   autheliaConfig = pkgs.writeText "authelia-config.yml" ''
     theme: dark
     default_2fa_method: totp
@@ -86,10 +112,10 @@ in {
 
   virtualisation.quadlet.containers.authelia = quadlet.mkContainer {
     containerConfig = {
-      # Pinned explicit release + manifest-list digest (Docker Hub). Authelia
-      # :latest could cross a major version on an unattended pull; see the
-      # pinning policy in ./quadlet-defaults.nix.
-      image = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
+      # Locally built from the same nixpkgs Authelia 4.39.28 with the temporary
+      # WebAuthn algorithm patch above; switch back to the digest-pinned
+      # upstream image once Proton Pass 1.47.0 is available.
+      image = "docker-archive:${autheliaImage}";
       name = "authelia";
 
       # Probe /api/health directly instead of calling the image's
