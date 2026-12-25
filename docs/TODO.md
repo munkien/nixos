@@ -1,7 +1,7 @@
 # Todo
 
 Kept short deliberately. Items are removed when done rather than ticked, and
-anything not tied to a real symptom is dropped — an stale TODO costs more than
+anything not tied to a real symptom is dropped — a stale TODO costs more than
 an empty one, because it sends the next reader at files that no longer exist.
 
 ## Open
@@ -21,18 +21,6 @@ an empty one, because it sends the next reader at files that no longer exist.
   deploy` rekeys everything). A secrets manager (Vault, SOPS, or agenix with
   fewer moving parts) was considered and remains unstarted. Not urgent — the
   current setup works and is documented.
-
-## Recently resolved
-
-- Service exposure centralised in `my.services` (firewall + Caddy vhosts).
-- Host inventory derived from `hosts/`; `tags` removed.
-- Option modules merged into `modules/nixos/profile.nix`.
-- Frigate settings are attrsets, rendered to YAML, bind-mounted read-only.
-- Frigate and Authelia configs bind-mount from the store instead of being
-  copied by an activation script, so they converge on switch.
-- `nil` removed (`nixd` is the configured language server).
-- `pods` and `podman-desktop` removed (podman is used from the CLI).
-- `wl-clipboard` declared once.
 
 ## Rejected, with reasons
 

@@ -7,7 +7,6 @@
   environment.systemPackages = with pkgs;
     [
       wget
-      rustscan
       btop
       fastfetch
       ncdu
