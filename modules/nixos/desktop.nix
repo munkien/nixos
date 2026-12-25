@@ -55,6 +55,16 @@ in {
       };
     };
 
+    # Binary cache for niri (niri-flake builds). Desktop hosts only: a server
+    # has no use for it and should not trust a cache it does not need. These
+    # lists merge with the ones in modules/nixos/nix.nix.
+    nix.settings = {
+      extra-substituters = ["https://niri.cachix.org"];
+      extra-trusted-public-keys = [
+        "niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964="
+      ];
+    };
+
     environment.systemPackages = [pkgs.sddm-sugar-dark];
     security.rtkit.enable = true;
 
