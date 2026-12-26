@@ -143,6 +143,9 @@ in
           "uBlock0@raymondhill.net" = amo "ublock-origin";
           "@testpilot-containers" = amo "multi-account-containers";
           "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}" = amo "open-url-in-container";
+          # Google's official Lighthouse add-on. Runs the audit through the
+          # PageSpeed Insights API, so it only works on publicly reachable pages.
+          "{cf3dba12-a848-4f68-8e2d-f9fadc0721de}" = amo "google-lighthouse";
         };
       };
 
