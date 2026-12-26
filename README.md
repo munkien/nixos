@@ -24,7 +24,7 @@ This repository houses the strictly declarative configuration for Munkiens' flee
 ├── hosts/                 # Host-specific hardware, layout, and overrides
 │   ├── pc-anders/         # Workstation (x86_64, bcachefs multi-tier, Plasma 6)
 │   └── server-home-1/     # Home server (x86_64, single-pool bcachefs, Caddy/MQTT/Frigate)
-├── packages/              # Hand-written package derivations (ROCm image generation)
+├── packages/              # Hand-written package derivations (ROCm image generation, Strata)
 ├── users/                 # System user configuration
 │   └── munkien/           # User 'munkien' profile, public keys, home-manager payload
 ├── secrets/               # Encrypted (agenix/agenix-rekey) secret SOURCES
@@ -100,6 +100,7 @@ Everything else is opt-in per host:
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
 | Image generation UI (ComfyUI Desktop, user-scoped) | `my.user.imageGeneration.enable` |
+| Local AI app + Terminal (Strata, user-scoped) | `my.user.strata.enable` |
 | Podman group access for a user | `my.containers.user = "<name>"` |
 | Developer tooling (user-scoped) | `my.user.developer.enable` |
 | Paseo daemon in the login session (user-scoped) | `my.user.paseo.enable` |

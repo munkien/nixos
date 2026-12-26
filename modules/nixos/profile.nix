@@ -45,6 +45,8 @@
 
       imageGeneration.enable = lib.mkEnableOption "ComfyUI Desktop with the Pony Diffusion V6 XL checkpoint";
 
+      strata.enable = lib.mkEnableOption "Strata local AI desktop app and Terminal";
+
       paseo = lib.mkOption {
         type = lib.types.submodule {
           options = {
