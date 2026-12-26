@@ -146,6 +146,8 @@ in
           # Google's official Lighthouse add-on. Runs the audit through the
           # PageSpeed Insights API, so it only works on publicly reachable pages.
           "{cf3dba12-a848-4f68-8e2d-f9fadc0721de}" = amo "google-lighthouse";
+          # Email aliasing service addy.io (formerly AnonAddy).
+          "browser-extension@anonaddy" = amo "addy_io";
         };
       };
 
