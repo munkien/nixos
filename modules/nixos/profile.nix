@@ -25,7 +25,20 @@
 
     desktop.enable = lib.mkEnableOption "Whether this system is a desktop/graphical interface or not. Affects various desktop-related configurations.";
 
-    gaming.enable = lib.mkEnableOption "Whether this system is used for gaming. Affects various gaming-related configurations.";
+    gaming = {
+      enable = lib.mkEnableOption "Whether this system is used for gaming. Affects various gaming-related configurations.";
+
+      steamLaunchOptions = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        default = {};
+        example = {"648800" = "gamemoderun %command%";};
+        description = ''
+          Per-app Steam launch options keyed by Steam App ID. Written to each
+          Home Manager user's Steam `localconfig.vdf` files on activation and
+          before Steam starts by `modules/home/steam.nix`.
+        '';
+      };
+    };
 
     containers.user = lib.mkOption {
       type = lib.types.nullOr lib.types.str;

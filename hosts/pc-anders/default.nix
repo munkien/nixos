@@ -19,7 +19,16 @@
   my = {
     role = "desktop";
     desktop.enable = true;
-    gaming.enable = true;
+    gaming = {
+      enable = true;
+
+      # Raft collapses to ~27 FPS on the Radeon under Proton without GameMode,
+      # even at lowest graphics settings. This is the launch option that fixed
+      # it, kept declarative in modules/home/steam.nix.
+      steamLaunchOptions = {
+        "648800" = "PROTON_ENABLE_WAYLAND=1 gamemoderun %command%";
+      };
+    };
     flakeDir = "/home/munkien/nixos";
 
     user = {

@@ -99,6 +99,7 @@ Everything else is opt-in per host:
 | **What kind of machine this is** | `my.role = "server" \| "desktop" \| "kiosk"` |
 | Desktop (SDDM + Plasma) | `my.desktop.enable` |
 | Gaming (Steam, GameScope) | `my.gaming.enable` |
+| Per-app Steam launch options | `my.gaming.steamLaunchOptions` |
 | Image generation UI (ComfyUI Desktop, user-scoped) | `my.user.imageGeneration.enable` |
 | Local AI app + Terminal (Strata, user-scoped) | `my.user.strata.enable` |
 | Podman group access for a user | `my.containers.user = "<name>"` |
