@@ -32,6 +32,7 @@
     pango
     stdenv.cc.cc.lib
     vulkan-loader
+    wayland
     zlib
   ];
 in {
