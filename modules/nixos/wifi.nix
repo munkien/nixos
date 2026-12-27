@@ -8,6 +8,13 @@
         backend = "iwd";
         powersave = false;
       };
+
+      # With the iwd backend, NetworkManager delegates autoconnect to iwd by
+      # default (wifi.iwd.autoconnect=true). iwd only knows networks stored in
+      # /var/lib/iwd, which is not preserved on this tmpfs-root host, so the
+      # declarative NM profiles never autoconnect at boot. Let NM initiate
+      # autoconnect using those profiles instead.
+      settings.device."wifi.iwd.autoconnect" = false;
     };
   };
 
