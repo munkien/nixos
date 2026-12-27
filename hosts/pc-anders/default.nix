@@ -44,6 +44,9 @@
       # Strata local AI app + Terminal (LLM inference on the Radeon GPU via HIP;
       # also the CLI used for `strata connect`). See modules/home/strata.nix.
       strata.enable = true;
+
+      # Ahwoo games client. See modules/home/ahwoo.nix.
+      ahwoo.enable = true;
     };
 
     # Torrent traffic only. The tunnel installs no default route (table = "off")

@@ -60,6 +60,8 @@
 
       strata.enable = lib.mkEnableOption "Strata local AI desktop app and Terminal";
 
+      ahwoo.enable = lib.mkEnableOption "Ahwoo desktop client";
+
       paseo = lib.mkOption {
         type = lib.types.submodule {
           options = {
