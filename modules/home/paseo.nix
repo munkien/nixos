@@ -15,7 +15,10 @@ in
     # pins a revision instead, and the same store path is shared with `nix run`.
     # Paseo's plugin installer acquires/checks npm plugins with `npm` from the
     # daemon's PATH; Paseo bundles Node for itself, but not npm.
-    home.packages = [paseo pkgs.nodejs_22];
+    # `gh` is needed by scheduled and interactive agents that inspect GitHub
+    # pull requests and CI runs. It is not part of developer.nix on headless
+    # hosts because that module is gated on my.desktop.enable.
+    home.packages = [paseo pkgs.nodejs_22 pkgs.gh];
 
     # A user service rather than `my.user.autostart`: autostart entries are
     # launched once by the session with no supervision, while the daemon is

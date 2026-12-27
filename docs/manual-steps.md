@@ -498,3 +498,28 @@ recipe for when that is worth doing.
 **Worked when.** Both hosts boot with Secure Boot enabled, `bootctl status`
 reports Secure Boot enabled, an older generation still boots from the menu,
 and the key backup is stored outside the hosts.
+
+## 12. Log `gh` in on `server-home-1` for Paseo agents
+
+**Why.** `modules/home/paseo.nix` installs `gh` wherever the Paseo daemon is
+enabled, including the headless server. The GitHub CLI still needs an account
+login, and the token is stored in `~/.config/gh` (which survives reboots because
+the whole home directory is preserved). That login is per-user state the
+repository cannot create. The same home must also contain the SSH key configured
+in `users/munkien/home.nix` if an agent is to push signed commits.
+
+**Do.** After the next deploy, from a workstation:
+
+```bash
+ssh server-home-1
+gh auth login --hostname github.com --git-protocol ssh --web
+gh auth status
+```
+
+Complete the one-time code in a browser on another machine. Do not paste a
+token into a file under `/nixos` or commit it.
+
+**Worked when.** On `server-home-1`, `command -v gh` finds the Nix profile
+binary, `gh auth status` reports logged in as `munkien`, `gh pr list --limit 1`
+works, and `git log --show-signature -1` on a signed commit in
+`/home/munkien/nixos` shows a good signature.
