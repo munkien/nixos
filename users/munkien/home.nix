@@ -96,6 +96,19 @@
         safe.directory = [
           "/home/munkien/nixos"
         ];
+        # Scheduled maintenance needs an explicit task schedule. Without a
+        # strategy, `git maintenance run --schedule=<freq>` does nothing.
+        maintenance.strategy = "incremental";
+      };
+
+      # Home Manager writes maintenance.repo into the read-only global git
+      # config and installs the hourly/daily/weekly systemd user timers, which
+      # is the declarative equivalent of `git maintenance start`.
+      maintenance = {
+        enable = true;
+        repositories = [
+          "${config.home.homeDirectory}/nixos"
+        ];
       };
     };
   };
