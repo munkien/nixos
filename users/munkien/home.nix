@@ -108,6 +108,10 @@
         enable = true;
         repositories = [
           "${config.home.homeDirectory}/nixos"
+          "${config.home.homeDirectory}/mentorapp"
+          "${config.home.homeDirectory}/Documents/bitburner4"
+          "${config.home.homeDirectory}/munkitauto"
+          "${config.home.homeDirectory}/munkitbrain"
         ];
       };
     };
