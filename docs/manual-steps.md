@@ -499,27 +499,61 @@ recipe for when that is worth doing.
 reports Secure Boot enabled, an older generation still boots from the menu,
 and the key backup is stored outside the hosts.
 
-## 12. Log `gh` in on `server-home-1` for Paseo agents
+## 12. Finish GitHub and provider auth for Paseo agents on `server-home-1`
 
-**Why.** `modules/home/paseo.nix` installs `gh` wherever the Paseo daemon is
-enabled, including the headless server. The GitHub CLI still needs an account
-login, and the token is stored in `~/.config/gh` (which survives reboots because
-the whole home directory is preserved). That login is per-user state the
-repository cannot create. The same home must also contain the SSH key configured
-in `users/munkien/home.nix` if an agent is to push signed commits.
+**Why.** `modules/home/paseo.nix` installs `gh`, `claude-code` and `opencode`
+wherever the Paseo daemon is enabled, including the headless server. The CLIs
+themselves are declarative, but their logins and keys are per-user state under
+`/home/munkien` (preserved across reboots):
 
-**Do.** After the next deploy, from a workstation:
+- `gh` stores its token in `~/.config/gh`. `users/munkien/home.nix` configures
+  headless hosts to use `gh auth git-credential` over HTTPS, so no unlocked SSH
+  key is needed to clone or push. Desktop keeps the SSH rewrite.
+- Headless Git commit signing uses the no-passphrase AI signing key
+  `~/.ssh/id_ed25519_ai_signing` (public half already in `keys/allowed_signers`
+  and registered on GitHub as a Signing Key). The owner key
+  `~/.ssh/id_ed25519` is passphrase-protected and cannot be unlocked without a
+  graphical prompt, so do not rely on it on a headless host.
+- Claude Code credentials live in `~/.claude/.credentials.json` (with account
+  onboarding in `~/.claude.json`); OpenCode stores its providers via
+  `opencode auth export`/`import`.
+- Paseo plugins live under `~/.paseo/plugins` and are listed in
+  `~/.paseo/config.json`; they are optional per-daemon state and can also be
+  installed from the Paseo app.
+
+Never commit private keys or tokens to the repository.
+
+**Do.** After the deploy that installs the provider CLIs, from `pc-anders`
+(adjust the SSH host if needed):
 
 ```bash
-ssh server-home-1
-gh auth login --hostname github.com --git-protocol ssh --web
-gh auth status
+# GitHub CLI token (or use `gh auth login --web --git-protocol https` on the server)
+gh auth token | ssh server-home-1 'gh auth login --hostname github.com --git-protocol https --with-token'
+
+# Headless commit signing key
+scp ~/.ssh/id_ed25519_ai_signing ~/.ssh/id_ed25519_ai_signing.pub server-home-1:.ssh/
+ssh server-home-1 'chmod 600 ~/.ssh/id_ed25519_ai_signing'
+
+# OpenCode provider credentials
+opencode auth export | ssh server-home-1 'opencode auth import'
+
+# Claude Code credentials and account state
+scp ~/.claude/.credentials.json server-home-1:.claude/.credentials.json
+scp ~/.claude.json server-home-1:.claude.json
+ssh server-home-1 'chmod 600 ~/.claude/.credentials.json ~/.claude.json'
 ```
 
-Complete the one-time code in a browser on another machine. Do not paste a
-token into a file under `/nixos` or commit it.
+If the credentials are stale, re-authenticate on the server instead
+(`claude` in a Paseo terminal, or `opencode auth login`). `~/.claude` and
+`~/.config/opencode` should keep the Paseo hooks/plugins already written there.
 
-**Worked when.** On `server-home-1`, `command -v gh` finds the Nix profile
-binary, `gh auth status` reports logged in as `munkien`, `gh pr list --limit 1`
-works, and `git log --show-signature -1` on a signed commit in
-`/home/munkien/nixos` shows a good signature.
+**Worked when.** On `server-home-1`:
+
+- `command -v gh claude opencode paseo npm` resolves the Nix profile binaries.
+- `gh auth status` reports logged in as `munkien`, and `gh pr list --limit 1`
+  works.
+- `git -C /home/munkien/nixos log --show-signature -1` shows a good signature,
+  and `paseo provider diagnostic claude --json` / `opencode` report available.
+- `opencode auth list` lists the stored providers.
+- `systemctl --user status paseo` is active and its process is in the
+  `paseo.service` cgroup (not an unmanaged SSH session).

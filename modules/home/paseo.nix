@@ -18,7 +18,12 @@ in
     # `gh` is needed by scheduled and interactive agents that inspect GitHub
     # pull requests and CI runs. It is not part of developer.nix on headless
     # hosts because that module is gated on my.desktop.enable.
-    home.packages = [paseo pkgs.nodejs_22 pkgs.gh];
+    # The provider CLIs are part of the daemon's runtime too: the desktop
+    # installs them through home.nix/developer.nix, but a headless host with
+    # Paseo enabled needs the same binaries or every session fails with
+    # "provider unavailable". Install them here so both hosts get the exact
+    # same providers Paseo is configured to use.
+    home.packages = [paseo pkgs.nodejs_22 pkgs.gh pkgs.claude-code pkgs.opencode];
 
     # A user service rather than `my.user.autostart`: autostart entries are
     # launched once by the session with no supervision, while the daemon is
@@ -44,11 +49,15 @@ in
           ]
           ++ lib.optional (osConfig.my.user.paseo.hostnames != [])
           "PASEO_HOSTNAMES=${lib.concatStringsSep "," osConfig.my.user.paseo.hostnames}";
-        # `paseo daemon run` is upstream's foreground deployment command. Unlike
-        # invoking paseo-server directly, it notices a daemon that is already
-        # running (for example one the desktop app spawned) and exits 0 instead
-        # of failing the PID lock, which would put the unit into a restart loop.
-        ExecStart = "${paseo}/bin/paseo daemon run";
+        # `paseo daemon run` exits 0 when it finds an already-running daemon
+        # instead of taking ownership of it. If that daemon was started outside
+        # systemd (a manual SSH session, for example), systemd marks the unit
+        # inactive and the stale process keeps serving the old binary forever;
+        # later package updates then never take effect. Stop any stray daemon
+        # first, then run the supervisor directly so systemd owns the process
+        # and the ExecStart path/revision change on deploy restarts it.
+        ExecStartPre = "-${paseo}/bin/paseo daemon stop --force";
+        ExecStart = "${paseo}/bin/paseo-server";
         Restart = "on-failure";
         RestartSec = 5;
         # The supervisor handles SIGTERM with a 10s grace period (the same

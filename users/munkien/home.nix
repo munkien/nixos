@@ -78,28 +78,49 @@
       enable = true;
 
       signing = {
-        key = "~/.ssh/id_ed25519.pub";
+        # Headless hosts cannot unlock the passphrase-protected owner key at
+        # login, so their commits use the no-passphrase AI signing key instead.
+        # Its public half is in keys/allowed_signers and the private half is
+        # copied to the host manually (docs/manual-steps.md, section 12).
+        key =
+          if osConfig.my.desktop.enable
+          then "~/.ssh/id_ed25519.pub"
+          else "~/.ssh/id_ed25519_ai_signing.pub";
         format = "ssh";
         signByDefault = true;
       };
 
-      settings = {
-        user = {
-          name = "munkien";
-          email = "munkien@gmail.com";
-        };
-        init.defaultBranch = "master";
-        pull.rebase = true;
-        core.editor = "nano";
-        push.autoSetupRemote = true;
-        url."git@github.com:".insteadOf = "https://github.com/";
-        safe.directory = [
-          "/home/munkien/nixos"
-        ];
-        # Scheduled maintenance needs an explicit task schedule. Without a
-        # strategy, `git maintenance run --schedule=<freq>` does nothing.
-        maintenance.strategy = "incremental";
-      };
+      settings = lib.mkMerge [
+        {
+          user = {
+            name = "munkien";
+            email = "munkien@gmail.com";
+          };
+          init.defaultBranch = "master";
+          pull.rebase = true;
+          core.editor = "nano";
+          push.autoSetupRemote = true;
+          safe.directory = [
+            "/home/munkien/nixos"
+          ];
+          # Lets `git log --show-signature` verify both the owner and AI keys;
+          # the file is the same allowlist comin uses for deployments.
+          gpg.ssh.allowedSignersFile = "${config.home.homeDirectory}/.config/git/allowed_signers";
+          # Scheduled maintenance needs an explicit task schedule. Without a
+          # strategy, `git maintenance run --schedule=<freq>` does nothing.
+          maintenance.strategy = "incremental";
+        }
+        # The desktop unlocks the owner SSH key in its agent, so GitHub over
+        # SSH is convenient there. A headless host has no passphrase prompt;
+        # use the `gh` token over HTTPS instead, so agents can clone and push
+        # without an unlocked SSH key.
+        (lib.mkIf osConfig.my.desktop.enable {
+          url."git@github.com:".insteadOf = "https://github.com/";
+        })
+        (lib.mkIf (!osConfig.my.desktop.enable) {
+          credential."https://github.com".helper = "!gh auth git-credential";
+        })
+      ];
 
       # Home Manager writes maintenance.repo into the read-only global git
       # config and installs the hourly/daily/weekly systemd user timers, which
@@ -134,6 +155,8 @@
   home.file.".local/share/wallpapers/default-wallpaper.jpg" = lib.mkIf osConfig.my.desktop.enable {
     source = ./default-wallpaper.jpg;
   };
+
+  home.file.".config/git/allowed_signers".source = ../../keys/allowed_signers;
 
   services.flatpak.packages = lib.mkIf osConfig.my.desktop.enable [
     # Games
