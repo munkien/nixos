@@ -12,6 +12,14 @@ in {
     initrd.supportedFilesystems = ["bcachefs"];
   };
 
+  # Compressed RAM swap, sized like pc-anders so memory pressure pages out cold
+  # data instead of stalling.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 100;
+    priority = 100;
+  };
+
   fileSystems = {
     # BOOT (EFI)
     "/boot" = {

@@ -447,8 +447,11 @@
       ExecStartPre = lib.getExe networkGuard;
 
       # The desktop comes first, and a VM dies before anything else does.
-      CPUWeight = 20;
-      IOWeight = 20;
+      # Very low CPU/IO weight and nice keep CI work behind the desktop and
+      # local builds.
+      CPUWeight = 10;
+      IOWeight = 10;
+      Nice = 10;
       MemoryMax = "${toString (cfg.memoryMiB + 1024)}M";
       OOMScoreAdjust = 800;
 

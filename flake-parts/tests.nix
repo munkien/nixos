@@ -197,6 +197,47 @@
       tailscale0 must not be a trusted interface; open only the ports that
       should be reachable over the tailnet (including my.services tailnetPorts).
     '')
+
+    (assertTrue "nix-build-parallelism-bounded-${hostName}" (
+        cfg.nix.settings.max-jobs == 4 && cfg.nix.settings.cores == 6
+      ) ''
+        Expected bounded Nix build parallelism (max-jobs = 4, cores = 6).
+        Leaving max-jobs at "auto" lets a local build saturate every core and
+        freeze the desktop.
+      '')
+
+    (assertTrue "nix-daemon-memory-capped-${hostName}" (
+        cfg.systemd.services.nix-daemon.serviceConfig.MemoryHigh
+        == "20G"
+        && cfg.systemd.services.nix-daemon.serviceConfig.MemoryMax == "24G"
+      ) ''
+        Expected nix-daemon to have MemoryHigh = "20G" and MemoryMax = "24G".
+        Without a memory cap a build can push the whole system into swap.
+      '')
+
+    (assertTrue "earlyoom-enabled-${hostName}" (
+        cfg.services.earlyoom.enable
+        && cfg.services.earlyoom.freeMemThreshold == 5
+        && cfg.services.earlyoom.freeSwapThreshold == 10
+      ) ''
+        earlyoom must stay enabled with freeMemThreshold = 5 and
+        freeSwapThreshold = 10, so a runaway build or game is killed before
+        memory pressure freezes the desktop.
+      '')
+
+    (assertTrue "zram-enabled-${hostName}" (
+        cfg.zramSwap.enable && cfg.zramSwap.memoryPercent == 100
+      ) ''
+        zramSwap must stay enabled at memoryPercent = 100 so memory pressure
+        swaps into RAM-backed compression instead of stalling.
+      '')
+
+    (assertTrue "journald-sized-${hostName}" (
+        cfg.services.journald.settings.Journal.SystemMaxUse == "1G"
+      ) ''
+        services.journald.settings.Journal.SystemMaxUse must be 1G so lockup
+        history is not lost to the old 200M cap.
+      '')
   ];
 
   # ---------------------------------------------------------------------------

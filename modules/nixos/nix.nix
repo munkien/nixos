@@ -103,6 +103,8 @@
     systemd.services.nix-daemon.serviceConfig = {
       Nice = lib.mkForce 19;
       IOSchedulingClass = lib.mkForce "idle";
+      CPUWeight = 10;
+      IOWeight = 10;
       # Keep a runaway build from pushing the whole system into swap.
       MemoryHigh = "20G";
       MemoryMax = "24G";
