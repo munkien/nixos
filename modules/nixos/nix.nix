@@ -31,8 +31,10 @@
       experimental-features = ["nix-command" "flakes"];
       sandbox = true;
       auto-optimise-store = true;
-      max-jobs = "auto";
-      cores = 0;
+      # Cap build parallelism so a local build cannot saturate every core and
+      # freeze the desktop (the 2026-12-13 freeze).
+      max-jobs = 4;
+      cores = 6;
       download-attempts = 5;
       # Only root is trusted: a trusted user can override sandbox and
       # substituter settings, which is equivalent to root on the Nix store.
@@ -101,6 +103,9 @@
     systemd.services.nix-daemon.serviceConfig = {
       Nice = lib.mkForce 19;
       IOSchedulingClass = lib.mkForce "idle";
+      # Keep a runaway build from pushing the whole system into swap.
+      MemoryHigh = "20G";
+      MemoryMax = "24G";
     };
   };
 }

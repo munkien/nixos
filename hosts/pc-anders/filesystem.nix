@@ -6,10 +6,11 @@ in {
     gparted
   ];
 
-  # Swap Config
+  # Swap Config: 100% of RAM as compressed swap gives the kernel room to page
+  # out cold pages instead of stalling under memory pressure.
   zramSwap = {
     enable = true;
-    memoryPercent = 50;
+    memoryPercent = 100;
     priority = 100;
   };
 

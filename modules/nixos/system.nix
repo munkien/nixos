@@ -5,8 +5,16 @@
 }: {
   services = {
     journald.settings.Journal = {
-      SystemMaxUse = "200M";
+      # Keep a full lockup history instead of losing it to the old 200M cap.
+      SystemMaxUse = "1G";
       MaxFileSec = "14day";
+    };
+
+    # Kill a runaway build or game before memory pressure freezes the desktop.
+    earlyoom = {
+      enable = true;
+      freeMemThreshold = 5; # percent
+      freeSwapThreshold = 10;
     };
 
     locate = {
