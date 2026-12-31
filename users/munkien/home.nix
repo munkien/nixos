@@ -138,10 +138,40 @@
     };
   };
 
-  systemd.user.tmpfiles.rules = [
-    "X %h/.cache/nix - - - -"
-    "e %h/.cache - - - 7d -"
-  ];
+  systemd.user = {
+    tmpfiles.rules = [
+      "X %h/.cache/nix - - - -"
+      "e %h/.cache - - - 7d -"
+    ];
+
+    # Local issue-stage sync for munkitbrain on the headless server. State
+    # lives under ~/.local/state outside the repo (created by StateDirectory),
+    # and the service uses gh's existing login rather than storing a token in
+    # the unit.
+    services.munkitbrain-issue-stage = lib.mkIf (osConfig.networking.hostName == "server-home-1") {
+      Unit.Description = "Sync GitHub issue and PR labels (munkitbrain)";
+      Service = {
+        Type = "oneshot";
+        WorkingDirectory = "${config.home.homeDirectory}/munkitbrain";
+        Environment = [
+          "PATH=/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin:/usr/bin:/bin"
+        ];
+        ExecStart = "/etc/profiles/per-user/${config.home.username}/bin/node scripts/issue-stage.mjs";
+        StateDirectory = "munkitbrain";
+        StateDirectoryMode = "0700";
+      };
+    };
+
+    timers.munkitbrain-issue-stage = lib.mkIf (osConfig.networking.hostName == "server-home-1") {
+      Unit.Description = "Run munkitbrain issue-stage hourly";
+      Timer = {
+        OnBootSec = "1min";
+        OnUnitActiveSec = "1h";
+        Unit = "munkitbrain-issue-stage.service";
+      };
+      Install.WantedBy = ["timers.target"];
+    };
+  };
 
   programs.plasma.workspace = lib.mkIf osConfig.my.desktop.enable {
     lookAndFeel = "breeze-dark";
